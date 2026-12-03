@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 import { canApproveAtLevel, requiresSecondApproval } from '@/lib/approvals'
-import type { ActionState, ItemRequest, RequestStatus } from '@/lib/types'
+import type { ActionState, ItemRequest, ItemType, RequestStatus } from '@/lib/types'
 import { authorizeAction, can, canAccessBranch } from '@/lib/server/access'
 import { writeAudit } from '@/lib/server/audit'
 import {
@@ -11,7 +11,6 @@ import {
   findDepartment,
   findItem,
   findLocation,
-  insertRow,
   newId,
   now,
   REQUEST_COLS,
@@ -22,9 +21,23 @@ import {
 } from '@/lib/server/db'
 import { UNAUTHORIZED, fieldError, formObject, validationError } from '@/lib/server/action-utils'
 
-const requestSchema = z.object({
-  itemId: z.string().min(1, 'Select an item'),
+const requestLineSchema = z.object({
+  itemId: z.string().trim().optional().transform((value) => value || null),
+  itemName: z.string().trim().max(180).optional().transform((value) => value || ''),
+  description: z.string().trim().max(1000).optional().transform((value) => value || ''),
+  unitOfMeasurement: z.string().trim().max(40).optional().transform((value) => value || ''),
   quantity: z.coerce.number().int('Whole units only').min(1, 'Quantity must be at least 1').max(10_000),
+  unitCost: z.coerce
+    .number()
+    .min(0, 'Cost cannot be negative')
+    .max(1_000_000_000)
+    .optional()
+    .transform((value) => value ?? 0),
+  alreadyOrderedReference: z.string().trim().max(64).optional().transform((value) => value || null),
+})
+
+const requestSchema = z.object({
+  lines: z.string().min(1, 'Add at least one item'),
   neededBy: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/, 'Select a required-by date')
@@ -35,6 +48,19 @@ const requestSchema = z.object({
   departmentId: z.string().optional().transform((v) => v || null),
 })
 
+interface PreparedLine {
+  itemId: string | null
+  itemName: string
+  description: string
+  unitOfMeasurement: string
+  itemType: ItemType | null
+  quantity: number
+  unitCost: number
+  estimatedCost: number
+  requiresStock: boolean
+  alreadyOrderedReference: string | null
+}
+
 export async function createRequest(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const ctx = await authorizeAction('requests.create', 'request')
   if (!ctx) return UNAUTHORIZED
@@ -42,8 +68,62 @@ export async function createRequest(_prev: ActionState, formData: FormData): Pro
   if (!parsed.success) return validationError(parsed.error)
   const data = parsed.data
 
-  const item = await findItem(data.itemId)
-  if (!item || item.status !== 'active') return fieldError('itemId', 'Select an active catalogue item')
+  let rawLines: unknown
+  try {
+    rawLines = JSON.parse(data.lines)
+  } catch {
+    return fieldError('lines', 'Add at least one item to the request')
+  }
+  const linesParsed = z
+    .array(requestLineSchema)
+    .min(1, 'Add at least one item to the request')
+    .max(25, 'A request can contain at most 25 lines')
+    .safeParse(rawLines)
+  if (!linesParsed.success) {
+    return fieldError('lines', linesParsed.error.issues[0]?.message ?? 'Check the request lines')
+  }
+
+  const prepared: PreparedLine[] = []
+  for (const [index, line] of linesParsed.data.entries()) {
+    if (line.itemId) {
+      const item = await findItem(line.itemId)
+      if (!item || item.status !== 'active') {
+        return fieldError('lines', `Line ${index + 1}: select an active catalogue item`)
+      }
+      const estimatedCost = Math.round(item.unitCost * line.quantity * 100) / 100
+      prepared.push({
+        itemId: item.id,
+        itemName: item.name,
+        description: item.description,
+        unitOfMeasurement: item.unitOfMeasurement,
+        itemType: item.itemType,
+        quantity: line.quantity,
+        unitCost: item.unitCost,
+        estimatedCost,
+        requiresStock: true,
+        alreadyOrderedReference: line.alreadyOrderedReference,
+      })
+    } else {
+      if (line.itemName.length < 2) {
+        return fieldError('lines', `Line ${index + 1}: enter the name of the unlisted item`)
+      }
+      if (!line.unitOfMeasurement) {
+        return fieldError('lines', `Line ${index + 1}: enter the unit of measurement`)
+      }
+      prepared.push({
+        itemId: null,
+        itemName: line.itemName,
+        description: line.description,
+        unitOfMeasurement: line.unitOfMeasurement,
+        itemType: null,
+        quantity: line.quantity,
+        unitCost: line.unitCost,
+        estimatedCost: Math.round(line.unitCost * line.quantity * 100) / 100,
+        requiresStock: false,
+        alreadyOrderedReference: line.alreadyOrderedReference,
+      })
+    }
+  }
 
   let locationId: string | null = null
   if (data.deliveryLocationId) {
@@ -64,50 +144,99 @@ export async function createRequest(_prev: ActionState, formData: FormData): Pro
     return fieldError('departmentId', 'Department must be in your branch')
   }
 
-  const estimatedCost = Math.round(item.unitCost * data.quantity * 100) / 100
-  const requiredApprovalLevels = requiresSecondApproval(item.itemType, estimatedCost) ? 2 : 1
+  const totalEstimatedCost =
+    Math.round(prepared.reduce((sum, line) => sum + line.estimatedCost, 0) * 100) / 100
+  const requiredApprovalLevels = prepared.some((line) =>
+    requiresSecondApproval(line.itemType ?? 'consumable', totalEstimatedCost),
+  )
+    ? 2
+    : 1
 
   let reference: string
   do {
     reference = `REQ-${new Date().getFullYear()}-${newId('rq').slice(-6).toUpperCase()}`
   } while (await exists('item_requests', 'reference = $1', [reference]))
 
-  const request = {
-    id: newId('rq'),
-    reference,
-    requesterId: ctx.user.id,
-    departmentId,
-    branchId: ctx.user.branchId,
-    itemId: item.id,
-    quantity: data.quantity,
-    unitCost: item.unitCost,
-    estimatedCost,
-    urgency: data.urgency,
-    justification: data.justification,
-    neededBy: data.neededBy,
-    deliveryLocationId: locationId,
-    status: 'pending_first' as RequestStatus,
-    requiredApprovalLevels,
-    submittedAt: now(),
-  }
-  await insertRow('item_requests', request)
-  await writeAudit({
-    userId: ctx.user.id,
-    username: ctx.user.username,
-    action: 'REQUEST_CREATED',
-    entityType: 'request',
-    entityId: request.id,
-    newValue: {
-      reference,
-      itemCode: item.itemCode,
-      quantity: request.quantity,
-      estimatedCost,
-      requiredApprovalLevels,
-    },
+  const requestId = newId('rq')
+  const submittedAt = now()
+
+  await transaction(async (tx) => {
+    await tx.query(
+      `INSERT INTO item_requests
+        (id, reference, requester_id, department_id, branch_id, urgency, justification, needed_by,
+         delivery_location_id, status, required_approval_levels, total_estimated_cost, submitted_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending_first', $10, $11, $12, $12)`,
+      [
+        requestId,
+        reference,
+        ctx.user.id,
+        departmentId,
+        ctx.user.branchId,
+        data.urgency,
+        data.justification,
+        data.neededBy,
+        locationId,
+        requiredApprovalLevels,
+        totalEstimatedCost,
+        submittedAt,
+      ],
+    )
+
+    for (const [index, line] of prepared.entries()) {
+      await tx.query(
+        `INSERT INTO item_request_lines
+          (id, request_id, line_number, item_id, item_name, description, unit_of_measurement,
+           item_type, quantity, issued_quantity, unit_cost, estimated_cost, requires_stock,
+           already_ordered_reference)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 0, $10, $11, $12, $13)`,
+        [
+          newId('irl'),
+          requestId,
+          index + 1,
+          line.itemId,
+          line.itemName,
+          line.description || null,
+          line.unitOfMeasurement,
+          line.itemType,
+          line.quantity,
+          line.unitCost,
+          line.estimatedCost,
+          line.requiresStock ? 1 : 0,
+          line.alreadyOrderedReference,
+        ],
+      )
+    }
+
+    await writeAudit(
+      {
+        userId: ctx.user.id,
+        username: ctx.user.username,
+        action: 'REQUEST_CREATED',
+        entityType: 'request',
+        entityId: requestId,
+        newValue: {
+          reference,
+          lineCount: prepared.length,
+          totalEstimatedCost,
+          requiredApprovalLevels,
+          lines: prepared.map((line) => ({
+            itemId: line.itemId,
+            itemName: line.itemName,
+            quantity: line.quantity,
+            estimatedCost: line.estimatedCost,
+            unlisted: !line.itemId,
+          })),
+        },
+      },
+      tx.query,
+    )
   })
 
   revalidatePath('/requests')
-  return { status: 'success', message: `${reference} submitted for approval` }
+  return {
+    status: 'success',
+    message: `${reference} submitted with ${prepared.length} line${prepared.length === 1 ? '' : 's'} for approval`,
+  }
 }
 
 const cancelSchema = z.object({ id: z.string().min(1) })
@@ -257,6 +386,7 @@ export async function decideRequest(_prev: ActionState, formData: FormData): Pro
 
 const issueSchema = z.object({
   requestId: z.string().min(1),
+  lineId: z.string().min(1, 'Select a request line'),
   locationId: z.string().min(1, 'Select an issue location'),
   quantity: z.coerce.number().int('Whole units only').min(1, 'Quantity must be at least 1').max(10_000),
   note: z.string().trim().max(1000).optional().transform((v) => v || ''),
@@ -267,7 +397,7 @@ export async function issueRequest(_prev: ActionState, formData: FormData): Prom
   if (!ctx) return UNAUTHORIZED
   const parsed = issueSchema.safeParse(formObject(formData))
   if (!parsed.success) return validationError(parsed.error)
-  const { requestId, locationId, quantity, note } = parsed.data
+  const { requestId, lineId, locationId, quantity, note } = parsed.data
 
   const location = await findLocation(locationId)
   if (!location || location.status !== 'active') return fieldError('locationId', 'Select an active issue location')
@@ -275,7 +405,7 @@ export async function issueRequest(_prev: ActionState, formData: FormData): Prom
 
   try {
     const message = await transaction(async (tx) => {
-      // Lock the request first so two storekeepers cannot issue the same balance twice.
+      // Lock the request first so two issuers cannot update the same lines twice.
       const locked = await tx.queryOne<{ id: string }>(`SELECT id FROM item_requests WHERE id = $1 FOR UPDATE`, [
         requestId,
       ])
@@ -299,9 +429,29 @@ export async function issueRequest(_prev: ActionState, formData: FormData): Prom
         throw new RequestError('Only approved requests can be issued.')
       }
 
-      const remaining = request.quantity - request.issuedQuantity
+      const line = await tx.queryOne<{
+        id: string
+        itemId: string | null
+        itemName: string
+        unitOfMeasurement: string
+        quantity: number
+        issuedQuantity: number
+        requiresStock: number | boolean
+      }>(
+        `SELECT id, item_id AS "itemId", item_name AS "itemName",
+                unit_of_measurement AS "unitOfMeasurement", quantity,
+                issued_quantity AS "issuedQuantity", requires_stock AS "requiresStock"
+         FROM item_request_lines WHERE id = $1 AND request_id = $2 FOR UPDATE`,
+        [lineId, request.id],
+      )
+      if (!line) throw new RequestError('Request line not found.')
+      if (!line.requiresStock || !line.itemId) {
+        throw new RequestError('Unlisted items are procured outside stock and cannot be issued here.')
+      }
+
+      const remaining = line.quantity - line.issuedQuantity
       if (quantity > remaining) {
-        throw new RequestError(`Only ${remaining} ${request.unitOfMeasurement}(s) remain to be issued.`)
+        throw new RequestError(`Only ${remaining} ${line.unitOfMeasurement}(s) remain to be issued on this line.`)
       }
 
       const balance = await tx.queryOne<{
@@ -313,11 +463,11 @@ export async function issueRequest(_prev: ActionState, formData: FormData): Prom
         `SELECT id, on_hand_quantity AS "onHandQuantity", reserved_quantity AS "reservedQuantity",
                 available_quantity AS available
          FROM stock_balances WHERE item_id = $1 AND location_id = $2 FOR UPDATE`,
-        [request.itemId, location.id],
+        [line.itemId, location.id],
       )
       if (!balance) throw new RequestError('No stock balance exists for this item at the selected location.')
       if (balance.available < quantity) {
-        throw new RequestError(`Only ${balance.available} ${request.unitOfMeasurement}(s) are available here.`)
+        throw new RequestError(`Only ${balance.available} ${line.unitOfMeasurement}(s) are available here.`)
       }
 
       const onHandAfter = balance.onHandQuantity - quantity
@@ -342,9 +492,9 @@ export async function issueRequest(_prev: ActionState, formData: FormData): Prom
 
       await tx.query(
         `INSERT INTO request_fulfillments
-          (request_id, reference, location_id, quantity_issued, issued_by, issued_at, note)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [request.id, fulfillmentReference, location.id, quantity, ctx.user.id, issuedAt, note],
+          (request_id, line_id, reference, location_id, quantity_issued, issued_by, issued_at, note)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [request.id, line.id, fulfillmentReference, location.id, quantity, ctx.user.id, issuedAt, note],
       )
       await tx.query(
         `INSERT INTO stock_transactions
@@ -353,20 +503,34 @@ export async function issueRequest(_prev: ActionState, formData: FormData): Prom
          VALUES ($1, 'REQUEST_ISSUE', 'out', $2, $3, $4, $5, $6, $7, $8, $9)`,
         [
           transactionReference,
-          request.itemId,
+          line.itemId,
           location.id,
           quantity,
           balanceAfter,
           request.id,
           ctx.user.id,
           issuedAt,
-          note || `Issued against ${request.reference}.`,
+          note || `Issued against ${request.reference} — ${line.itemName}.`,
         ],
       )
       await tx.query(`UPDATE stock_balances SET on_hand_quantity = $1 WHERE id = $2`, [onHandAfter, balance.id])
+      await tx.query(
+        `UPDATE item_request_lines SET issued_quantity = $1, updated_at = $2 WHERE id = $3`,
+        [line.issuedQuantity + quantity, issuedAt, line.id],
+      )
 
-      const remainingAfter = remaining - quantity
-      const nextStatus: RequestStatus = remainingAfter === 0 ? 'issued' : 'partially_issued'
+      const allLines = await tx.query<{
+        quantity: number
+        issuedQuantity: number
+        requiresStock: number | boolean
+      }>(
+        `SELECT quantity, issued_quantity AS "issuedQuantity", requires_stock AS "requiresStock"
+         FROM item_request_lines WHERE request_id = $1`,
+        [request.id],
+      )
+      const stockLines = allLines.filter((entry) => Boolean(entry.requiresStock))
+      const fullyIssued = stockLines.length > 0 && stockLines.every((entry) => entry.issuedQuantity >= entry.quantity)
+      const nextStatus: RequestStatus = fullyIssued ? 'issued' : 'partially_issued'
       await tx.query(`UPDATE item_requests SET status = $1, updated_at = $2 WHERE id = $3`, [
         nextStatus,
         issuedAt,
@@ -380,13 +544,15 @@ export async function issueRequest(_prev: ActionState, formData: FormData): Prom
           action: 'REQUEST_ISSUED',
           entityType: 'request',
           entityId: request.id,
-          oldValue: { status: request.status, issuedQuantity: request.issuedQuantity },
+          oldValue: { status: request.status, lineIssuedQuantity: line.issuedQuantity },
           newValue: {
             status: nextStatus,
             reference: fulfillmentReference,
+            lineId: line.id,
+            itemName: line.itemName,
             location: location.name,
             quantityIssued: quantity,
-            remaining: remainingAfter,
+            lineRemaining: remaining - quantity,
           },
         },
         tx.query,
@@ -404,9 +570,9 @@ export async function issueRequest(_prev: ActionState, formData: FormData): Prom
         tx.query,
       )
 
-      return remainingAfter === 0
+      return fullyIssued
         ? `${request.reference} fully issued`
-        : `${request.reference} partially issued — ${remainingAfter} remaining`
+        : `${request.reference} · ${line.itemName} issued — ${remaining - quantity} remaining on line`
     })
 
     revalidatePath('/requests')

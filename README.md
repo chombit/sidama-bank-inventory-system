@@ -38,14 +38,19 @@ Internal Inventory & Asset Management System built with Next.js 16, React 19, Ta
    mysql -u sidama -p sidama_iam < db/seed.sql
    ```
 
-   Upgrading an existing database? Apply the migrations in order:
+   `db/schema.sql` is the complete fresh-install baseline: identity, organisation, items,
+   suppliers, purchasing, GRV/GIV, serials, stock, multi-line requests and audit.
+
+   Upgrading a database created before this baseline? Apply the migrations in order:
 
    ```bash
    mysql -u sidama -p sidama_iam < db/migration-add-ethiopian-fields.sql
    mysql -u sidama -p sidama_iam < db/migration-update-roles-procurement.sql
+   mysql -u sidama -p sidama_iam < db/migration-request-lines.sql
    mysql -u sidama -p sidama_iam < db/migration-role-model.sql
    ```
 
+   `db/migration-add-ethiopian-fields.sql` must run before `db/migration-request-lines.sql`.
    `db/migration-role-model.sql` must be applied last; it enforces the
    separation-of-duties rules for the adopted role model.
 
@@ -84,11 +89,12 @@ Internal Inventory & Asset Management System built with Next.js 16, React 19, Ta
 
 Item requests use a bank-style maker-checker flow:
 
-1. The requester submits an item, quantity, business justification and required-by date.
+1. The requester submits one or more lines — catalogue items or unlisted free-text items — with quantities,
+   a business justification and a required-by date. A request can hold up to 25 lines.
 2. A department head, branch manager or designated approver completes level 1 review. Department heads are
    restricted to their own department; branch managers cover their branch.
-3. Fixed assets and requests estimated at **ETB 50,000 or more** also need level 2 clearance from the
-   Approving Authority.
+3. Fixed assets and requests estimated at **ETB 50,000 or more** (total request value) also need level 2
+   clearance from the Approving Authority.
 4. Nobody can approve their own request. Every submission, decision and blocked self-approval is written to
    the append-only audit trail, and decisions are stored in an append-only `request_approvals` table.
 5. The System Administrator cannot approve or issue requests.
@@ -98,12 +104,14 @@ Item requests use a bank-style maker-checker flow:
 Approved requests move to a store officer or asset management officer for issue:
 
 1. The fulfillment tab lists approved and partially issued requests in the user’s scope.
-2. The issuer selects a stock location in the request’s branch and records the quantity issued.
-3. The system checks available stock (`on_hand - reserved`), reduces `on_hand_quantity`, and moves the request to
-   `partially_issued` or `issued`.
-4. Each issue creates append-only records in `request_fulfillments` and `stock_transactions`, plus audit entries for
-   both the request and the stock balance.
-5. Store officers can only issue from locations they custody; asset management officers and legacy facility
+2. The issuer selects a request line, then a stock location in the request’s branch, and records the quantity
+   issued for that line. Each line keeps its own issued quantity and remaining balance.
+3. Unlisted lines are procured outside stock and are never issued through the stock ledger.
+4. The system checks available stock (`on_hand - reserved`), reduces `on_hand_quantity`, and moves the request
+   to `partially_issued` once any stock line is issued, or `issued` when every stock-backed line is complete.
+5. Each issue creates append-only records in `request_fulfillments` (linked to its request line) and
+   `stock_transactions`, plus audit entries for both the request and the stock balance.
+6. Store officers can only issue from locations they custody; asset management officers and legacy facility
    management officers can issue across branches.
 
 Stock issues are the first ledger transaction type; receipts, transfers and adjustments can reuse the same

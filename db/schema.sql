@@ -73,6 +73,20 @@ CREATE TABLE locations (
 CREATE INDEX locations_branch_idx ON locations (branch_id);
 CREATE INDEX locations_custodian_idx ON locations (custodian_user_id);
 
+CREATE TABLE suppliers (
+  id              VARCHAR(64) PRIMARY KEY,
+  name            VARCHAR(180) NOT NULL,
+  tin_number      VARCHAR(20) NULL COMMENT 'Tax Identification Number',
+  contact_person  VARCHAR(120) NULL,
+  phone           VARCHAR(20) NULL,
+  email           VARCHAR(120) NULL,
+  address         TEXT NULL,
+  status          ENUM('active', 'inactive') NOT NULL DEFAULT 'active',
+  created_at      DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  updated_at      DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  UNIQUE (name)
+) ENGINE=InnoDB;
+
 CREATE TABLE items (
   id                   VARCHAR(64) PRIMARY KEY,
   item_code            VARCHAR(20) NOT NULL UNIQUE,
@@ -86,13 +100,91 @@ CREATE TABLE items (
   maximum_stock_level  INT NOT NULL DEFAULT 0,
   reorder_point        INT NOT NULL DEFAULT 0,
   status               ENUM('active', 'inactive') NOT NULL DEFAULT 'active',
+  default_supplier_id  VARCHAR(64) NULL COMMENT 'Default/preferred supplier',
+  has_serial_numbers   TINYINT(1) NOT NULL DEFAULT 0 COMMENT 'Track individual serial numbers',
   created_at           DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   updated_at           DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
   CHECK (minimum_stock_level >= 0),
   CHECK (maximum_stock_level >= 0),
   CHECK (reorder_point >= 0),
-  CHECK (maximum_stock_level = 0 OR maximum_stock_level >= minimum_stock_level)
+  CHECK (maximum_stock_level = 0 OR maximum_stock_level >= minimum_stock_level),
+  FOREIGN KEY (default_supplier_id) REFERENCES suppliers (id)
 ) ENGINE=InnoDB;
+
+-- Purchase invoice (ግዥ ደረሰኝ) recorded before goods are received.
+CREATE TABLE purchase_receipts (
+  id                    VARCHAR(64) PRIMARY KEY,
+  receipt_number        VARCHAR(32) NOT NULL UNIQUE COMMENT 'ግዥ ደረሰኝ ቁጥር',
+  supplier_id           VARCHAR(64) NOT NULL,
+  purchase_date         DATE NOT NULL COMMENT 'የግዥ ቀን',
+  total_before_vat      DECIMAL(14,2) NOT NULL COMMENT 'ጠቅላላ ዋጋ ከቫት በፊት',
+  vat_amount            DECIMAL(14,2) NOT NULL DEFAULT 0.00 COMMENT 'ቫት መጠን (15%)',
+  total_with_vat        DECIMAL(14,2) NOT NULL COMMENT 'ጠቅላላ ዋጋ ከነ ቫት',
+  payment_status        ENUM('pending', 'partial', 'paid') NOT NULL DEFAULT 'pending',
+  notes                 TEXT NULL,
+  created_by            VARCHAR(64) NOT NULL,
+  created_at            DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  updated_at            DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  FOREIGN KEY (supplier_id) REFERENCES suppliers (id),
+  FOREIGN KEY (created_by) REFERENCES users (id)
+) ENGINE=InnoDB;
+
+CREATE INDEX purchase_receipts_date_idx ON purchase_receipts (purchase_date DESC);
+CREATE INDEX purchase_receipts_supplier_idx ON purchase_receipts (supplier_id);
+
+CREATE TABLE purchase_receipt_items (
+  id                    BIGINT AUTO_INCREMENT PRIMARY KEY,
+  receipt_id            VARCHAR(64) NOT NULL,
+  item_id               VARCHAR(64) NOT NULL,
+  quantity              INT NOT NULL,
+  unit_price            DECIMAL(12,2) NOT NULL COMMENT 'ያንዱ ዋጋ',
+  line_total_before_vat DECIMAL(14,2) NOT NULL COMMENT 'ጠቅላላ ዋጋ',
+  vat_amount            DECIMAL(14,2) NOT NULL COMMENT 'ቫት',
+  line_total_with_vat   DECIMAL(14,2) NOT NULL COMMENT 'ጠ/ከነ ቫት',
+  serial_numbers        JSON NULL COMMENT 'Array of serial numbers for fixed assets',
+  CHECK (quantity > 0),
+  CHECK (unit_price >= 0),
+  FOREIGN KEY (receipt_id) REFERENCES purchase_receipts (id),
+  FOREIGN KEY (item_id) REFERENCES items (id)
+) ENGINE=InnoDB;
+
+CREATE INDEX purchase_receipt_items_receipt_idx ON purchase_receipt_items (receipt_id);
+
+-- Goods Receiving Voucher (ገቢ ደረሰኝ)
+CREATE TABLE goods_receiving_vouchers (
+  id                 VARCHAR(64) PRIMARY KEY,
+  grv_number         VARCHAR(32) NOT NULL UNIQUE COMMENT 'ገቢ ደረሰኝ ቁጥር',
+  receipt_id         VARCHAR(64) NULL COMMENT 'Related purchase receipt',
+  received_date      DATE NOT NULL COMMENT 'የገባበት ቀን',
+  location_id        VARCHAR(64) NOT NULL COMMENT 'Storage location where goods were received',
+  received_by        VARCHAR(64) NOT NULL,
+  inspected_by       VARCHAR(64) NULL,
+  inspection_notes   TEXT NULL COMMENT 'ምርመራ',
+  status             ENUM('pending', 'inspected', 'accepted', 'rejected') NOT NULL DEFAULT 'pending',
+  created_at         DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  updated_at         DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  FOREIGN KEY (receipt_id) REFERENCES purchase_receipts (id),
+  FOREIGN KEY (location_id) REFERENCES locations (id),
+  FOREIGN KEY (received_by) REFERENCES users (id),
+  FOREIGN KEY (inspected_by) REFERENCES users (id)
+) ENGINE=InnoDB;
+
+CREATE INDEX grv_date_idx ON goods_receiving_vouchers (received_date DESC);
+CREATE INDEX grv_location_idx ON goods_receiving_vouchers (location_id);
+
+CREATE TABLE grv_items (
+  id              BIGINT AUTO_INCREMENT PRIMARY KEY,
+  grv_id          VARCHAR(64) NOT NULL,
+  item_id         VARCHAR(64) NOT NULL,
+  quantity        INT NOT NULL,
+  serial_numbers  JSON NULL COMMENT 'ተ/ቁ - Array of serial numbers',
+  condition_notes TEXT NULL COMMENT 'Item condition on receipt',
+  CHECK (quantity > 0),
+  FOREIGN KEY (grv_id) REFERENCES goods_receiving_vouchers (id),
+  FOREIGN KEY (item_id) REFERENCES items (id)
+) ENGINE=InnoDB;
+
+CREATE INDEX grv_items_grv_idx ON grv_items (grv_id);
 
 -- Stock is held per item per location; available = on hand - reserved
 CREATE TABLE stock_balances (
@@ -111,37 +203,64 @@ CREATE TABLE stock_balances (
   FOREIGN KEY (location_id) REFERENCES locations (id)
 ) ENGINE=InnoDB;
 
--- Requisition workflow: requester -> level 1 (department/branch) -> optional level 2 (Facility Management)
+-- Requisition workflow header: one request can contain several catalogue or unlisted lines.
 CREATE TABLE item_requests (
   id                       VARCHAR(64) PRIMARY KEY,
   reference                VARCHAR(32) NOT NULL UNIQUE,
   requester_id             VARCHAR(64) NOT NULL,
   department_id            VARCHAR(64) NULL,
   branch_id                VARCHAR(64) NOT NULL,
-  item_id                  VARCHAR(64) NOT NULL,
-  quantity                 INT NOT NULL,
-  unit_cost                DECIMAL(12,2) NOT NULL,
-  estimated_cost           DECIMAL(14,2) NOT NULL,
   urgency                  ENUM('normal', 'urgent') NOT NULL DEFAULT 'normal',
   justification            TEXT NOT NULL,
   needed_by                DATE NOT NULL,
   delivery_location_id     VARCHAR(64) NULL,
   status                   ENUM('pending_first', 'pending_second', 'approved', 'partially_issued', 'issued', 'rejected', 'cancelled') NOT NULL DEFAULT 'pending_first',
   required_approval_levels TINYINT NOT NULL DEFAULT 1,
+  total_estimated_cost     DECIMAL(14,2) NOT NULL DEFAULT 0.00,
   submitted_at             DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   updated_at               DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
-  CHECK (quantity > 0),
-  CHECK (unit_cost >= 0),
   CHECK (required_approval_levels IN (1, 2)),
+  CHECK (total_estimated_cost >= 0),
   FOREIGN KEY (requester_id) REFERENCES users (id),
   FOREIGN KEY (department_id) REFERENCES departments (id),
   FOREIGN KEY (branch_id) REFERENCES branches (id),
-  FOREIGN KEY (item_id) REFERENCES items (id),
   FOREIGN KEY (delivery_location_id) REFERENCES locations (id)
 ) ENGINE=InnoDB;
 
 CREATE INDEX item_requests_status_idx ON item_requests (status, branch_id);
 CREATE INDEX item_requests_requester_idx ON item_requests (requester_id, submitted_at DESC);
+
+-- Each line is either a catalogue item (item_id set, stock-backed) or an unlisted
+-- item recorded from free text. Unlisted lines are not issued from stock.
+CREATE TABLE item_request_lines (
+  id                        VARCHAR(64) PRIMARY KEY,
+  request_id                VARCHAR(64) NOT NULL,
+  line_number               INT NOT NULL,
+  item_id                   VARCHAR(64) NULL,
+  item_name                 VARCHAR(180) NOT NULL,
+  description               TEXT NULL,
+  unit_of_measurement       VARCHAR(40) NOT NULL DEFAULT 'Unit',
+  item_type                 ENUM('consumable', 'fixed_asset') NULL,
+  quantity                  INT NOT NULL,
+  issued_quantity           INT NOT NULL DEFAULT 0,
+  unit_cost                 DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  estimated_cost            DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+  requires_stock            TINYINT(1) NOT NULL DEFAULT 1,
+  already_ordered_reference VARCHAR(64) NULL,
+  created_at                DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  updated_at                DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  UNIQUE (request_id, line_number),
+  CHECK (quantity > 0),
+  CHECK (issued_quantity >= 0),
+  CHECK (issued_quantity <= quantity),
+  CHECK (unit_cost >= 0),
+  CHECK (estimated_cost >= 0),
+  FOREIGN KEY (request_id) REFERENCES item_requests (id) ON DELETE CASCADE,
+  FOREIGN KEY (item_id) REFERENCES items (id)
+) ENGINE=InnoDB;
+
+CREATE INDEX item_request_lines_request_idx ON item_request_lines (request_id);
+CREATE INDEX item_request_lines_item_idx ON item_request_lines (item_id);
 
 -- Decisions are append-only evidence for the audit trail.
 CREATE TABLE request_approvals (
@@ -163,6 +282,7 @@ CREATE TABLE request_approvals (
 CREATE TABLE request_fulfillments (
   id              BIGINT AUTO_INCREMENT PRIMARY KEY,
   request_id      VARCHAR(64) NOT NULL,
+  line_id         VARCHAR(64) NULL,
   reference       VARCHAR(32) NOT NULL UNIQUE,
   location_id     VARCHAR(64) NOT NULL,
   quantity_issued INT NOT NULL,
@@ -171,11 +291,77 @@ CREATE TABLE request_fulfillments (
   note            VARCHAR(1000) NOT NULL DEFAULT '',
   CHECK (quantity_issued > 0),
   FOREIGN KEY (request_id) REFERENCES item_requests (id),
+  FOREIGN KEY (line_id) REFERENCES item_request_lines (id),
   FOREIGN KEY (location_id) REFERENCES locations (id),
   FOREIGN KEY (issued_by) REFERENCES users (id)
 ) ENGINE=InnoDB;
 
 CREATE INDEX request_fulfillments_request_idx ON request_fulfillments (request_id, issued_at);
+CREATE INDEX request_fulfillments_line_idx ON request_fulfillments (line_id);
+
+-- Goods Issue Voucher (ወጪ ደረሰኝ)
+CREATE TABLE goods_issue_vouchers (
+  id               VARCHAR(64) PRIMARY KEY,
+  giv_number       VARCHAR(32) NOT NULL UNIQUE COMMENT 'ወጪ ደረሰኝ ቁጥር',
+  request_id       VARCHAR(64) NULL COMMENT 'Related item request if applicable',
+  issue_date       DATE NOT NULL COMMENT 'የወጣበት ቀን',
+  location_id      VARCHAR(64) NOT NULL COMMENT 'Source location',
+  department_id    VARCHAR(64) NULL COMMENT 'ያወጣው ክፍል',
+  issued_to_user   VARCHAR(64) NULL COMMENT 'ያወጣው ሰው',
+  issued_to_name   VARCHAR(120) NULL COMMENT 'Name if not a system user',
+  issued_by        VARCHAR(64) NOT NULL,
+  purpose          VARCHAR(500) NULL,
+  created_at       DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  FOREIGN KEY (request_id) REFERENCES item_requests (id),
+  FOREIGN KEY (location_id) REFERENCES locations (id),
+  FOREIGN KEY (department_id) REFERENCES departments (id),
+  FOREIGN KEY (issued_to_user) REFERENCES users (id),
+  FOREIGN KEY (issued_by) REFERENCES users (id)
+) ENGINE=InnoDB;
+
+CREATE INDEX giv_date_idx ON goods_issue_vouchers (issue_date DESC);
+CREATE INDEX giv_location_idx ON goods_issue_vouchers (location_id);
+CREATE INDEX giv_department_idx ON goods_issue_vouchers (department_id);
+
+CREATE TABLE giv_items (
+  id              BIGINT AUTO_INCREMENT PRIMARY KEY,
+  giv_id          VARCHAR(64) NOT NULL,
+  item_id         VARCHAR(64) NOT NULL,
+  quantity        INT NOT NULL,
+  serial_numbers  JSON NULL COMMENT 'Serial numbers being issued',
+  CHECK (quantity > 0),
+  FOREIGN KEY (giv_id) REFERENCES goods_issue_vouchers (id),
+  FOREIGN KEY (item_id) REFERENCES items (id)
+) ENGINE=InnoDB;
+
+CREATE INDEX giv_items_giv_idx ON giv_items (giv_id);
+
+-- Individual serial numbers for tracked fixed assets.
+CREATE TABLE item_serial_numbers (
+  id                  BIGINT AUTO_INCREMENT PRIMARY KEY,
+  serial_number       VARCHAR(100) NOT NULL COMMENT 'ተ/ቁ',
+  item_id             VARCHAR(64) NOT NULL,
+  current_location_id VARCHAR(64) NULL,
+  current_user_id     VARCHAR(64) NULL COMMENT 'Assigned to user',
+  status              ENUM('in_stock', 'issued', 'maintenance', 'retired', 'lost') NOT NULL DEFAULT 'in_stock',
+  received_date       DATE NULL,
+  issue_date          DATE NULL,
+  grv_id              VARCHAR(64) NULL,
+  giv_id              VARCHAR(64) NULL,
+  notes               TEXT NULL,
+  created_at          DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  updated_at          DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  UNIQUE (serial_number, item_id),
+  FOREIGN KEY (item_id) REFERENCES items (id),
+  FOREIGN KEY (current_location_id) REFERENCES locations (id),
+  FOREIGN KEY (current_user_id) REFERENCES users (id),
+  FOREIGN KEY (grv_id) REFERENCES goods_receiving_vouchers (id),
+  FOREIGN KEY (giv_id) REFERENCES goods_issue_vouchers (id)
+) ENGINE=InnoDB;
+
+CREATE INDEX serial_numbers_item_idx ON item_serial_numbers (item_id, status);
+CREATE INDEX serial_numbers_location_idx ON item_serial_numbers (current_location_id);
+CREATE INDEX serial_numbers_user_idx ON item_serial_numbers (current_user_id);
 
 -- Append-only stock movement ledger. Request issues are the first supported type;
 -- the remaining types are reserved for receipts, transfers and stock adjustments.
@@ -189,6 +375,8 @@ CREATE TABLE stock_transactions (
   quantity           INT NOT NULL,
   balance_after      INT NOT NULL,
   related_request_id VARCHAR(64) NULL,
+  grv_id             VARCHAR(64) NULL COMMENT 'Related Goods Receiving Voucher',
+  giv_id             VARCHAR(64) NULL COMMENT 'Related Goods Issue Voucher',
   performed_by       VARCHAR(64) NOT NULL,
   performed_at       DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   note               VARCHAR(1000) NOT NULL DEFAULT '',
@@ -197,12 +385,41 @@ CREATE TABLE stock_transactions (
   FOREIGN KEY (item_id) REFERENCES items (id),
   FOREIGN KEY (location_id) REFERENCES locations (id),
   FOREIGN KEY (related_request_id) REFERENCES item_requests (id),
+  FOREIGN KEY (grv_id) REFERENCES goods_receiving_vouchers (id),
+  FOREIGN KEY (giv_id) REFERENCES goods_issue_vouchers (id),
   FOREIGN KEY (performed_by) REFERENCES users (id)
 ) ENGINE=InnoDB;
 
 CREATE INDEX stock_transactions_item_idx ON stock_transactions (item_id, performed_at DESC);
 CREATE INDEX stock_transactions_location_idx ON stock_transactions (location_id, performed_at DESC);
 CREATE INDEX stock_transactions_request_idx ON stock_transactions (related_request_id);
+
+-- Human-readable stock ledger combining item, location, voucher and actor.
+CREATE OR REPLACE VIEW stock_transaction_details AS
+SELECT
+  st.id,
+  st.reference,
+  st.transaction_type,
+  st.direction,
+  i.item_code,
+  i.name AS item_name,
+  l.name AS location_name,
+  b.name AS branch_name,
+  st.quantity,
+  st.balance_after AS remaining_balance,
+  u.full_name AS performed_by_name,
+  st.performed_at,
+  COALESCE(grv.grv_number, '') AS grv_number,
+  COALESCE(giv.giv_number, '') AS giv_number,
+  st.note AS remarks
+FROM stock_transactions st
+JOIN items i ON i.id = st.item_id
+JOIN locations l ON l.id = st.location_id
+JOIN branches b ON b.id = l.branch_id
+JOIN users u ON u.id = st.performed_by
+LEFT JOIN goods_receiving_vouchers grv ON grv.id = st.grv_id
+LEFT JOIN goods_issue_vouchers giv ON giv.id = st.giv_id
+ORDER BY st.performed_at DESC;
 
 CREATE TABLE sessions (
   id                VARCHAR(64) PRIMARY KEY,

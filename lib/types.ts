@@ -108,6 +108,25 @@ export interface StockBalance {
   updatedAt: string
 }
 
+export interface RequestLine {
+  id: string
+  requestId: string
+  lineNumber: number
+  itemId: string | null
+  itemCode: string | null
+  itemName: string
+  description: string
+  unitOfMeasurement: string
+  itemType: ItemType | null
+  quantity: number
+  issuedQuantity: number
+  remainingQuantity: number
+  unitCost: number
+  estimatedCost: number
+  requiresStock: boolean
+  alreadyOrderedReference: string | null
+}
+
 export interface ItemRequest {
   id: string
   reference: string
@@ -117,15 +136,6 @@ export interface ItemRequest {
   departmentName: string | null
   branchId: string
   branchName: string
-  itemId: string
-  itemCode: string
-  itemName: string
-  unitOfMeasurement: string
-  itemType: ItemType
-  quantity: number
-  issuedQuantity: number
-  unitCost: number
-  estimatedCost: number
   urgency: RequestUrgency
   justification: string
   neededBy: string
@@ -133,8 +143,12 @@ export interface ItemRequest {
   deliveryLocationName: string | null
   status: RequestStatus
   requiredApprovalLevels: 1 | 2
+  totalEstimatedCost: number
+  totalQuantity: number
+  totalIssuedQuantity: number
   submittedAt: string
   updatedAt: string
+  lines: RequestLine[]
 }
 
 export interface RequestApproval {
@@ -152,6 +166,7 @@ export interface RequestApproval {
 export interface RequestFulfillment {
   id: string
   requestId: string
+  lineId: string | null
   reference: string
   locationId: string
   locationName: string

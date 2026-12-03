@@ -60,7 +60,13 @@ export default async function RequestsPage({ searchParams }: { searchParams: Sea
 
   const filtered = rows.filter(
     (r) =>
-      matchesQuery(q, r.reference, r.itemCode, r.itemName, r.requesterName, r.justification) &&
+      matchesQuery(
+        q,
+        r.reference,
+        r.requesterName,
+        r.justification,
+        ...r.lines.flatMap((line) => [line.itemName, line.itemCode, line.description]),
+      ) &&
       (!status || r.status === status) &&
       (!urgency || r.urgency === urgency),
   )
@@ -170,9 +176,9 @@ export default async function RequestsPage({ searchParams }: { searchParams: Sea
             <TableHeader>
               <TableRow>
                 <TableHead className="pl-4">Reference</TableHead>
-                <TableHead>Item</TableHead>
+                <TableHead>Items</TableHead>
                 <TableHead>Requester</TableHead>
-                <TableHead className="text-right">Quantity / estimate</TableHead>
+                <TableHead className="text-right">Lines / estimate</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="pr-4">Submitted</TableHead>
                 <TableHead className="w-16 pr-4"><span className="sr-only">Actions</span></TableHead>
@@ -184,9 +190,15 @@ export default async function RequestsPage({ searchParams }: { searchParams: Sea
                   <TableCell className="pl-4 font-mono text-xs">{request.reference}</TableCell>
                   <TableCell>
                     <div className="flex max-w-xs flex-col gap-1">
-                      <span className="font-medium">{request.itemName}</span>
+                      <span className="font-medium">
+                        {request.lines[0]?.itemName ?? '—'}
+                        {request.lines.length > 1 && (
+                          <span className="text-muted-foreground"> +{request.lines.length - 1} more</span>
+                        )}
+                      </span>
                       <span className="font-mono text-xs text-muted-foreground">
-                        {request.itemCode} · {formatNumber(request.quantity)} {request.unitOfMeasurement}
+                        {request.lines.length} line{request.lines.length === 1 ? '' : 's'} ·{' '}
+                        {formatNumber(request.totalQuantity)} total qty
                       </span>
                     </div>
                   </TableCell>
@@ -198,7 +210,7 @@ export default async function RequestsPage({ searchParams }: { searchParams: Sea
                   </TableCell>
                   <TableCell className="text-right">
                     <div className="flex flex-col items-end">
-                      <span className="font-medium tabular-nums">{formatCurrency(request.estimatedCost)}</span>
+                      <span className="font-medium tabular-nums">{formatCurrency(request.totalEstimatedCost)}</span>
                       {request.urgency === 'urgent' && (
                         <Pill tone="warning" className="mt-1">
                           Urgent

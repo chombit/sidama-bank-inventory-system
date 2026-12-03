@@ -24,6 +24,9 @@ import {
 } from '@/lib/types'
 
 interface IssueStockOption {
+  itemId: string
+  itemCode: string
+  itemName: string
   locationId: string
   locationName: string
   onHandQuantity: number
@@ -59,8 +62,16 @@ export function RequestDetail({
   canCancel: boolean
   canFulfill: boolean
 }) {
-  const remaining = request.quantity - request.issuedQuantity
-  const showIssueButton = canFulfill && remaining > 0 && issuableStock.length > 0
+  const stockLines = request.lines.filter((line) => line.requiresStock)
+  const completedStockLines = stockLines.filter((line) => line.issuedQuantity >= line.quantity)
+  const hasIssuableLine = request.lines.some(
+    (line) =>
+      line.requiresStock &&
+      line.itemId &&
+      line.remainingQuantity > 0 &&
+      issuableStock.some((option) => option.itemId === line.itemId),
+  )
+  const showIssueButton = canFulfill && hasIssuableLine
 
   return (
     <Dialog>
@@ -71,7 +82,7 @@ export function RequestDetail({
           </Button>
         }
       />
-      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <div className="flex flex-wrap items-center gap-2">
             <DialogTitle className="font-mono">{request.reference}</DialogTitle>
@@ -84,17 +95,12 @@ export function RequestDetail({
         </DialogHeader>
 
         <dl className="grid grid-cols-2 gap-4 rounded-lg border bg-muted/30 p-3 sm:grid-cols-3">
-          <Detail label="Item">
-            {request.itemCode} — {request.itemName}
+          <Detail label="Requested lines">{formatNumber(request.lines.length)}</Detail>
+          <Detail label="Estimated cost">{formatCurrency(request.totalEstimatedCost)}</Detail>
+          <Detail label="Stock issued">
+            {formatNumber(completedStockLines.length)} of {formatNumber(stockLines.length)} line
+            {stockLines.length === 1 ? '' : 's'} complete
           </Detail>
-          <Detail label="Quantity">
-            {formatNumber(request.quantity)} {request.unitOfMeasurement}
-          </Detail>
-          <Detail label="Issued / remaining">
-            {formatNumber(request.issuedQuantity)} / {formatNumber(remaining)} {request.unitOfMeasurement}
-          </Detail>
-          <Detail label="Estimated cost">{formatCurrency(request.estimatedCost)}</Detail>
-          <Detail label="Item type">{ITEM_TYPE_LABELS[request.itemType]}</Detail>
           <Detail label="Urgency">
             <Pill tone={request.urgency === 'urgent' ? 'warning' : 'neutral'}>
               {REQUEST_URGENCY_LABELS[request.urgency]}
@@ -103,12 +109,75 @@ export function RequestDetail({
           <Detail label="Required by">{request.neededBy.slice(0, 10)}</Detail>
           <Detail label="Delivery location">{request.deliveryLocationName ?? 'Branch store / collection'}</Detail>
           <Detail label="Submitted">{formatDateTime(request.submittedAt)}</Detail>
-          <Detail label="Approval route">{request.requiredApprovalLevels} level{request.requiredApprovalLevels > 1 ? 's' : ''}</Detail>
+          <Detail label="Approval route">
+            {request.requiredApprovalLevels} level{request.requiredApprovalLevels > 1 ? 's' : ''}
+          </Detail>
           <div className="col-span-full flex flex-col gap-0.5">
             <dt className="text-xs text-muted-foreground">Business justification</dt>
             <dd className="text-sm text-pretty">{request.justification}</dd>
           </div>
         </dl>
+
+        <section aria-labelledby="request-lines" className="flex flex-col gap-2">
+          <h3 id="request-lines" className="text-sm font-medium">
+            Requested lines
+          </h3>
+          <div className="overflow-x-auto rounded-lg border">
+            <table className="w-full text-sm">
+              <thead className="bg-muted/40 text-xs text-muted-foreground">
+                <tr>
+                  <th scope="col" className="px-3 py-2 text-left font-medium">#</th>
+                  <th scope="col" className="px-3 py-2 text-left font-medium">Item</th>
+                  <th scope="col" className="px-3 py-2 text-right font-medium">Requested</th>
+                  <th scope="col" className="px-3 py-2 text-right font-medium">Issued</th>
+                  <th scope="col" className="px-3 py-2 text-right font-medium">Estimate</th>
+                </tr>
+              </thead>
+              <tbody>
+                {request.lines.map((line) => (
+                  <tr key={line.id} className="border-t align-top">
+                    <td className="px-3 py-2 text-muted-foreground">{line.lineNumber}</td>
+                    <td className="px-3 py-2">
+                      <div className="font-medium">{line.itemName}</div>
+                      <div className="text-xs text-muted-foreground">
+                        {line.itemId ? line.itemCode : 'Unlisted'} · {line.unitOfMeasurement}
+                        {line.itemType ? ` · ${ITEM_TYPE_LABELS[line.itemType]}` : ''}
+                        {line.requiresStock ? '' : ' · Procured outside stock'}
+                      </div>
+                      {line.description && (
+                        <div className="text-xs text-muted-foreground text-pretty">{line.description}</div>
+                      )}
+                      {line.alreadyOrderedReference && (
+                        <div className="text-xs text-muted-foreground">
+                          Already ordered: <span className="font-mono">{line.alreadyOrderedReference}</span>
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-3 py-2 text-right tabular-nums">
+                      {formatNumber(line.quantity)} {line.unitOfMeasurement}
+                    </td>
+                    <td className="px-3 py-2 text-right tabular-nums">
+                      {line.requiresStock
+                        ? `${formatNumber(line.issuedQuantity)} / ${formatNumber(line.remainingQuantity)} left`
+                        : '—'}
+                    </td>
+                    <td className="px-3 py-2 text-right tabular-nums">{formatCurrency(line.estimatedCost)}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot className="border-t bg-muted/30 font-medium">
+                <tr>
+                  <td className="px-3 py-2" colSpan={4}>
+                    Total estimated cost
+                  </td>
+                  <td className="px-3 py-2 text-right tabular-nums">
+                    {formatCurrency(request.totalEstimatedCost)}
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </section>
 
         <section aria-labelledby="approval-trail" className="flex flex-col gap-2">
           <h3 id="approval-trail" className="text-sm font-medium">
@@ -144,11 +213,16 @@ export function RequestDetail({
           </h3>
           {fulfillments.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              {remaining > 0 ? 'No stock issued yet.' : 'This request has been fully issued.'}
+              {stockLines.some((line) => line.remainingQuantity > 0)
+                ? 'No stock issued yet.'
+                : 'No stock-backed lines on this request.'}
             </p>
           ) : (
             <ol className="flex flex-col gap-2">
               {fulfillments.map((fulfillment) => {
+                const line = fulfillment.lineId
+                  ? request.lines.find((requestLine) => requestLine.id === fulfillment.lineId)
+                  : undefined
                 const movement = stockTransactions.find(
                   (tx) =>
                     tx.transactionType === 'REQUEST_ISSUE' &&
@@ -159,7 +233,9 @@ export function RequestDetail({
                   <li key={fulfillment.id} className="rounded-lg border px-3 py-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-sm font-medium">
-                        {fulfillment.reference} · {formatNumber(fulfillment.quantityIssued)} {request.unitOfMeasurement}
+                        {fulfillment.reference} · {formatNumber(fulfillment.quantityIssued)}{' '}
+                        {line?.unitOfMeasurement ?? 'unit'}
+                        {line ? ` · ${line.itemName}` : ''}
                       </span>
                       <time dateTime={fulfillment.issuedAt} className="text-xs text-muted-foreground">
                         {formatDateTime(fulfillment.issuedAt)}
@@ -179,7 +255,7 @@ export function RequestDetail({
               })}
             </ol>
           )}
-          {canFulfill && remaining > 0 && issuableStock.length === 0 && (
+          {canFulfill && stockLines.some((line) => line.remainingQuantity > 0) && issuableStock.length === 0 && (
             <p className="text-sm text-deep">No stock is available at locations you can issue from.</p>
           )}
         </section>
@@ -209,8 +285,7 @@ export function RequestDetail({
               <RequestIssueForm
                 requestId={request.id}
                 reference={request.reference}
-                remaining={remaining}
-                unitOfMeasurement={request.unitOfMeasurement}
+                lines={request.lines}
                 stock={issuableStock}
                 trigger={<Button>Issue stock</Button>}
               />

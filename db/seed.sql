@@ -115,12 +115,19 @@ INSERT INTO stock_balances (id, item_id, location_id, on_hand_quantity, reserved
 ('sb_19', 'it_03', 'lc_hws_st', 4, 0);
 
 -- Demonstration requests covering one-level, two-level and completed workflows.
-INSERT INTO item_requests (id, reference, requester_id, department_id, branch_id, item_id, quantity, unit_cost, estimated_cost, urgency, justification, needed_by, delivery_location_id, status, required_approval_levels, submitted_at, updated_at) VALUES
-('rq_001', 'REQ-2026-0001', 'u_emp', 'dp_hws_cs', 'br_hws', 'it_01', 20, 350.00, 7000.00, 'normal', 'Stationery for the new customer service onboarding intake.', '2026-12-15', 'lc_hws_st', 'pending_first', 1, '2026-11-25T09:20:00Z', '2026-11-25T09:20:00Z'),
-('rq_002', 'REQ-2026-0002', 'u_emp', 'dp_hws_cs', 'br_hws', 'it_06', 2, 145000.00, 290000.00, 'urgent', 'Replacement laptops for relationship officers attending the December banking workshop.', '2026-12-05', 'lc_hws_st', 'pending_first', 2, '2026-11-26T11:05:00Z', '2026-11-26T11:05:00Z'),
-('rq_003', 'REQ-2026-0003', 'u_emp', 'dp_hws_cs', 'br_hws', 'it_04', 2, 18500.00, 37000.00, 'normal', 'Cash counting machines for the expanded evening counter.', '2026-12-20', 'lc_hws_st', 'pending_second', 2, '2026-11-27T08:40:00Z', '2026-11-28T14:10:00Z'),
-('rq_004', 'REQ-2026-0004', 'u_emp', 'dp_hws_cs', 'br_hws', 'it_03', 5, 4200.00, 21000.00, 'normal', 'Toner cartridges for branch printers.', '2026-12-10', 'lc_hws_st', 'issued', 1, '2026-11-20T10:15:00Z', '2026-11-22T08:15:00Z'),
-('rq_005', 'REQ-2026-0005', 'u_emp', 'dp_hws_cs', 'br_hws', 'it_01', 10, 350.00, 3500.00, 'normal', 'Stationery restock for the customer service counter.', '2026-12-18', 'lc_hws_st', 'approved', 1, '2026-11-28T13:45:00Z', '2026-11-29T07:10:00Z');
+INSERT INTO item_requests (id, reference, requester_id, department_id, branch_id, urgency, justification, needed_by, delivery_location_id, status, required_approval_levels, total_estimated_cost, submitted_at, updated_at) VALUES
+('rq_001', 'REQ-2026-0001', 'u_emp', 'dp_hws_cs', 'br_hws', 'normal', 'Stationery for the new customer service onboarding intake.', '2026-12-15', 'lc_hws_st', 'pending_first', 1, 7000.00, '2026-11-25T09:20:00Z', '2026-11-25T09:20:00Z'),
+('rq_002', 'REQ-2026-0002', 'u_emp', 'dp_hws_cs', 'br_hws', 'urgent', 'Replacement laptops for relationship officers attending the December banking workshop.', '2026-12-05', 'lc_hws_st', 'pending_first', 2, 290000.00, '2026-11-26T11:05:00Z', '2026-11-26T11:05:00Z'),
+('rq_003', 'REQ-2026-0003', 'u_emp', 'dp_hws_cs', 'br_hws', 'normal', 'Cash counting machines for the expanded evening counter.', '2026-12-20', 'lc_hws_st', 'pending_second', 2, 37000.00, '2026-11-27T08:40:00Z', '2026-11-28T14:10:00Z'),
+('rq_004', 'REQ-2026-0004', 'u_emp', 'dp_hws_cs', 'br_hws', 'normal', 'Toner cartridges for branch printers.', '2026-12-10', 'lc_hws_st', 'issued', 1, 21000.00, '2026-11-20T10:15:00Z', '2026-11-22T08:15:00Z'),
+('rq_005', 'REQ-2026-0005', 'u_emp', 'dp_hws_cs', 'br_hws', 'normal', 'Stationery restock for the customer service counter.', '2026-12-18', 'lc_hws_st', 'approved', 1, 3500.00, '2026-11-28T13:45:00Z', '2026-11-29T07:10:00Z');
+
+INSERT INTO item_request_lines (id, request_id, line_number, item_id, item_name, unit_of_measurement, item_type, quantity, issued_quantity, unit_cost, estimated_cost, requires_stock) VALUES
+('irl_rq_001_1', 'rq_001', 1, 'it_01', 'A4 Copy Paper 80gsm', 'Ream', 'consumable', 20, 0, 350.00, 7000.00, 1),
+('irl_rq_002_1', 'rq_002', 1, 'it_06', 'Laptop Lenovo ThinkPad', 'Unit', 'fixed_asset', 2, 0, 145000.00, 290000.00, 1),
+('irl_rq_003_1', 'rq_003', 1, 'it_04', 'Cash Counting Machine', 'Unit', 'fixed_asset', 2, 0, 18500.00, 37000.00, 1),
+('irl_rq_004_1', 'rq_004', 1, 'it_03', 'Toner Cartridge HP 26A', 'Piece', 'consumable', 5, 5, 4200.00, 21000.00, 1),
+('irl_rq_005_1', 'rq_005', 1, 'it_01', 'A4 Copy Paper 80gsm', 'Ream', 'consumable', 10, 0, 350.00, 3500.00, 1);
 
 INSERT INTO request_approvals (request_id, level, approver_id, approver_role, decision, comments, decided_at) VALUES
 ('rq_003', 1, 'u_bm_hws', 'branch_manager', 'approved', 'Business need confirmed for the branch counter.', '2026-11-28T14:10:00Z'),
@@ -128,8 +135,8 @@ INSERT INTO request_approvals (request_id, level, approver_id, approver_role, de
 ('rq_005', 1, 'u_bm_hws', 'branch_manager', 'approved', 'Approved for routine counter restock.', '2026-11-29T07:10:00Z');
 
 -- Demonstration fulfillment: rq_004 has been fully issued from the branch store.
-INSERT INTO request_fulfillments (request_id, reference, location_id, quantity_issued, issued_by, issued_at, note) VALUES
-('rq_004', 'FUL-2026-0001', 'lc_hws_st', 5, 'u_store_hws', '2026-11-22T08:15:00Z', 'Handed to requester at the branch store.');
+INSERT INTO request_fulfillments (request_id, line_id, reference, location_id, quantity_issued, issued_by, issued_at, note) VALUES
+('rq_004', 'irl_rq_004_1', 'FUL-2026-0001', 'lc_hws_st', 5, 'u_store_hws', '2026-11-22T08:15:00Z', 'Handed to requester at the branch store.');
 
 INSERT INTO stock_transactions (reference, transaction_type, direction, item_id, location_id, quantity, balance_after, related_request_id, performed_by, performed_at, note) VALUES
 ('STX-2026-0001', 'REQUEST_ISSUE', 'out', 'it_03', 'lc_hws_st', 5, 4, 'rq_004', 'u_store_hws', '2026-11-22T08:15:00Z', 'Issued against REQ-2026-0004.');

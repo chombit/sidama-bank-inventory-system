@@ -10,6 +10,7 @@ import type {
   PublicUser,
   RequestApproval,
   RequestFulfillment,
+  RequestLine,
   RoleId,
   StockTransaction,
 } from '@/lib/types'
@@ -281,6 +282,49 @@ export async function searchAuditLogs(filters: { q: string; action: string; enti
 
 export type RequestView = 'mine' | 'review' | 'all' | 'fulfillment'
 
+type RequestHeader = Omit<ItemRequest, 'lines' | 'totalQuantity' | 'totalIssuedQuantity'>
+
+/** Attach request lines and computed totals to a page of request headers. */
+async function attachRequestLines(rows: RequestHeader[]): Promise<ItemRequest[]> {
+  if (rows.length === 0) return []
+  const params: unknown[] = rows.map((row) => row.id)
+  const placeholders = params.map((_, index) => `$${index + 1}`).join(', ')
+  const lineRows = await sql<Omit<RequestLine, 'requiresStock'> & { requiresStock: number | boolean }>(
+    `SELECT l.id, l.request_id AS \`requestId\`, l.line_number AS \`lineNumber\`,
+            l.item_id AS \`itemId\`, i.item_code AS \`itemCode\`, l.item_name AS \`itemName\`,
+            COALESCE(l.description, '') AS description,
+            l.unit_of_measurement AS \`unitOfMeasurement\`, l.item_type AS \`itemType\`,
+            l.quantity, l.issued_quantity AS \`issuedQuantity\`,
+            (l.quantity - l.issued_quantity) AS \`remainingQuantity\`,
+            l.unit_cost AS \`unitCost\`, l.estimated_cost AS \`estimatedCost\`,
+            l.requires_stock AS \`requiresStock\`,
+            l.already_ordered_reference AS \`alreadyOrderedReference\`
+     FROM item_request_lines l
+     LEFT JOIN items i ON i.id = l.item_id
+     WHERE l.request_id IN (${placeholders})
+     ORDER BY l.request_id, l.line_number`,
+    params,
+  )
+
+  const byRequest = new Map<string, RequestLine[]>()
+  for (const line of lineRows) {
+    const normalised: RequestLine = { ...line, requiresStock: Boolean(line.requiresStock) }
+    const list = byRequest.get(line.requestId) ?? []
+    list.push(normalised)
+    byRequest.set(line.requestId, list)
+  }
+
+  return rows.map((row) => {
+    const lines = byRequest.get(row.id) ?? []
+    return {
+      ...row,
+      lines,
+      totalQuantity: lines.reduce((sum, line) => sum + line.quantity, 0),
+      totalIssuedQuantity: lines.reduce((sum, line) => sum + line.issuedQuantity, 0),
+    }
+  })
+}
+
 /** Storekeepers only see requests connected to a location they custody. */
 function custodyScope(ctx: SessionContext, params: unknown[]) {
   params.push(ctx.user.id)
@@ -292,7 +336,7 @@ function custodyScope(ctx: SessionContext, params: unknown[]) {
   )`
 }
 
-export function listItemRequests(ctx: SessionContext, view: RequestView = 'mine') {
+export async function listItemRequests(ctx: SessionContext, view: RequestView = 'mine') {
   const params: unknown[] = []
   let scope: string
 
@@ -311,6 +355,10 @@ export function listItemRequests(ctx: SessionContext, view: RequestView = 'mine'
     }
     if (view === 'fulfillment') {
       scope += ` AND r.status IN ('approved', 'partially_issued')`
+      scope += ` AND EXISTS (
+        SELECT 1 FROM item_request_lines fl
+        WHERE fl.request_id = r.id AND fl.requires_stock = 1 AND fl.issued_quantity < fl.quantity
+      )`
       if (can(ctx, 'scope.own_locations')) scope += ` AND ${custodyScope(ctx, params)}`
     }
     if (view === 'all' && can(ctx, 'scope.own_locations')) {
@@ -319,20 +367,24 @@ export function listItemRequests(ctx: SessionContext, view: RequestView = 'mine'
     }
   }
 
-  return sql<ItemRequest>(
+  const rows = await sql<RequestHeader>(
     `SELECT ${REQUEST_COLS()}
      FROM item_requests r ${REQUEST_JOINS}
      WHERE ${scope}
      ORDER BY r.submitted_at DESC, r.id DESC`,
     params,
   )
+  return attachRequestLines(rows)
 }
 
-export function findItemRequest(id: string) {
-  return sqlOne<ItemRequest>(
+export async function findItemRequest(id: string) {
+  const row = await sqlOne<RequestHeader>(
     `SELECT ${REQUEST_COLS()} FROM item_requests r ${REQUEST_JOINS} WHERE r.id = $1`,
     [id],
   )
+  if (!row) return null
+  const [request] = await attachRequestLines([row])
+  return request
 }
 
 export function requestApprovals(requestId: string) {
@@ -365,6 +417,8 @@ export function stockTransactionsForRequest(requestId: string) {
 export interface IssuableStock {
   id: string
   itemId: string
+  itemCode: string
+  itemName: string
   locationId: string
   locationName: string
   onHandQuantity: number
@@ -373,14 +427,28 @@ export interface IssuableStock {
 }
 
 /** Stock lines in the request's branch that the current user may issue from. */
-export function issuableStock(ctx: SessionContext, request: Pick<ItemRequest, 'itemId' | 'branchId'>) {
-  const params: unknown[] = [request.itemId, request.branchId]
+export function issuableStock(ctx: SessionContext, request: Pick<ItemRequest, 'branchId' | 'lines'>) {
+  const itemIds = [
+    ...new Set(
+      request.lines
+        .filter((line) => line.requiresStock && line.itemId)
+        .map((line) => line.itemId as string),
+    ),
+  ]
+  if (itemIds.length === 0) return Promise.resolve([] as IssuableStock[])
+
+  const params: unknown[] = [...itemIds, request.branchId]
+  const itemSlots = itemIds.map((_, index) => `$${index + 1}`).join(', ')
+  const branchSlot = `$${itemIds.length + 1}`
   return sql<IssuableStock>(
-    `SELECT ${STOCK_COLS('s')}, l.name AS "locationName", s.available_quantity AS available
-     FROM stock_balances s JOIN locations l ON l.id = s.location_id
-     WHERE s.item_id = $1 AND l.branch_id = $2 AND l.status = 'active'
+    `SELECT ${STOCK_COLS('s')}, i.item_code AS "itemCode", i.name AS "itemName",
+            l.name AS "locationName", s.available_quantity AS available
+     FROM stock_balances s
+     JOIN locations l ON l.id = s.location_id
+     JOIN items i ON i.id = s.item_id
+     WHERE s.item_id IN (${itemSlots}) AND l.branch_id = ${branchSlot} AND l.status = 'active'
        AND ${locationScope(ctx, 'l', params)}
-     ORDER BY l.name`,
+     ORDER BY i.item_code, l.name`,
     params,
   )
 }

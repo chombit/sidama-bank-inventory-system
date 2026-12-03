@@ -90,7 +90,11 @@ function normaliseRow(row: RowDataPacket): Record<string, unknown> {
         out[key] = value
       }
     } else if (
-      (key === 'unitCost' || key === 'estimatedCost' || key === 'issuedQuantity' || key === 'available') &&
+      (key === 'unitCost' ||
+        key === 'estimatedCost' ||
+        key === 'totalEstimatedCost' ||
+        key === 'issuedQuantity' ||
+        key === 'available') &&
       typeof value === 'string'
     ) {
       // mysql2 returns DECIMAL columns (including SUM results) as strings to preserve precision.
@@ -221,13 +225,10 @@ export const REQUEST_COLS = (t = 'r') =>
   `${t}.id, ${t}.reference, ${t}.requester_id AS \`requesterId\`, requester.full_name AS \`requesterName\`,
    ${t}.department_id AS \`departmentId\`, d.name AS \`departmentName\`,
    ${t}.branch_id AS \`branchId\`, b.name AS \`branchName\`,
-   ${t}.item_id AS \`itemId\`, i.item_code AS \`itemCode\`, i.name AS \`itemName\`,
-   i.unit_of_measurement AS \`unitOfMeasurement\`, i.item_type AS \`itemType\`,
-   ${t}.quantity, ${t}.unit_cost AS \`unitCost\`, ${t}.estimated_cost AS \`estimatedCost\`,
    ${t}.urgency, ${t}.justification, ${t}.needed_by AS \`neededBy\`,
    ${t}.delivery_location_id AS \`deliveryLocationId\`, l.name AS \`deliveryLocationName\`,
    ${t}.status, ${t}.required_approval_levels AS \`requiredApprovalLevels\`,
-   COALESCE((SELECT SUM(f.quantity_issued) FROM request_fulfillments f WHERE f.request_id = ${t}.id), 0) AS \`issuedQuantity\`,
+   ${t}.total_estimated_cost AS \`totalEstimatedCost\`,
    ${t}.submitted_at AS \`submittedAt\`, ${t}.updated_at AS \`updatedAt\``
 
 export const APPROVAL_COLS = (t = 'a') =>
@@ -239,11 +240,10 @@ export const REQUEST_JOINS = `
   JOIN users requester ON requester.id = r.requester_id
   LEFT JOIN departments d ON d.id = r.department_id
   JOIN branches b ON b.id = r.branch_id
-  JOIN items i ON i.id = r.item_id
   LEFT JOIN locations l ON l.id = r.delivery_location_id`
 
 export const FULFILLMENT_COLS = (t = 'f') =>
-  `${t}.id, ${t}.request_id AS \`requestId\`, ${t}.reference, ${t}.location_id AS \`locationId\`,
+  `${t}.id, ${t}.request_id AS \`requestId\`, ${t}.line_id AS \`lineId\`, ${t}.reference, ${t}.location_id AS \`locationId\`,
    l.name AS \`locationName\`, ${t}.quantity_issued AS \`quantityIssued\`,
    ${t}.issued_by AS \`issuedBy\`, u.full_name AS \`issuedByName\`,
    ${t}.issued_at AS \`issuedAt\`, ${t}.note`
