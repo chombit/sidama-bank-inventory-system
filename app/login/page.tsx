@@ -63,7 +63,8 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
               Password for all: <code className="font-mono text-foreground">Sidama@2026</code>
             </p>
             <p className="mt-1">
-              <code className="font-mono">admin</code>, <code className="font-mono">fm.officer</code>,{' '}
+              <code className="font-mono">admin</code>, <code className="font-mono">asset.officer</code>,{' '}
+              <code className="font-mono">approving.authority</code>, <code className="font-mono">hr.officer</code>,{' '}
               <code className="font-mono">store.hws</code>, <code className="font-mono">manager.hws</code>,{' '}
               <code className="font-mono">employee.hws</code>, <code className="font-mono">auditor</code>,{' '}
               <code className="font-mono">itsecurity</code>

@@ -38,6 +38,17 @@ Internal Inventory & Asset Management System built with Next.js 16, React 19, Ta
    mysql -u sidama -p sidama_iam < db/seed.sql
    ```
 
+   Upgrading an existing database? Apply the migrations in order:
+
+   ```bash
+   mysql -u sidama -p sidama_iam < db/migration-add-ethiopian-fields.sql
+   mysql -u sidama -p sidama_iam < db/migration-update-roles-procurement.sql
+   mysql -u sidama -p sidama_iam < db/migration-role-model.sql
+   ```
+
+   `db/migration-role-model.sql` must be applied last; it enforces the
+   separation-of-duties rules for the adopted role model.
+
 5. Start the app:
 
    ```bash
@@ -55,6 +66,20 @@ Internal Inventory & Asset Management System built with Next.js 16, React 19, Ta
 - `lib/rbac.ts` is the authoritative source for roles and permissions. The `roles` table is seeded for
   reference only; changing it does not change what a user can do.
 
+## Roles and separation of duties
+
+- **System Administrator** configures the system, users and master data, but cannot approve requests or
+  execute receiving, issuing, adjustments or asset transactions.
+- **Department Employee** raises requests; **Department Head** and **Branch Manager** complete first-level
+  review; **Approving Authority** completes final review for fixed assets and high-value requests.
+- **Store Officer** is the custodian of consumable stores and issues approved requests from own locations.
+- **Asset Management Officer** receives goods and manages the fixed asset register, custody, maintenance and
+  disposal.
+- **HR Officer** confirms return of assets and stock during department and exit clearance.
+- **Internal Auditor** has read-only access to every record and report.
+- **Facility Management Officer** and **Approver** are legacy roles retained for existing accounts. New
+  accounts should use the document roles above.
+
 ## Request approvals
 
 Item requests use a bank-style maker-checker flow:
@@ -62,14 +87,15 @@ Item requests use a bank-style maker-checker flow:
 1. The requester submits an item, quantity, business justification and required-by date.
 2. A department head, branch manager or designated approver completes level 1 review. Department heads are
    restricted to their own department; branch managers cover their branch.
-3. Fixed assets and requests estimated at **ETB 50,000 or more** also need level 2 clearance from Facility
-   Management. System administrators can cover either level in an emergency.
-4. nobody can approve their own request. Every submission, decision and blocked self-approval is written to
+3. Fixed assets and requests estimated at **ETB 50,000 or more** also need level 2 clearance from the
+   Approving Authority.
+4. Nobody can approve their own request. Every submission, decision and blocked self-approval is written to
    the append-only audit trail, and decisions are stored in an append-only `request_approvals` table.
+5. The System Administrator cannot approve or issue requests.
 
 ## Fulfillment and stock movements
 
-Approved requests move to a storekeeper or Facility Management officer for issue:
+Approved requests move to a store officer or asset management officer for issue:
 
 1. The fulfillment tab lists approved and partially issued requests in the user’s scope.
 2. The issuer selects a stock location in the request’s branch and records the quantity issued.
@@ -77,8 +103,8 @@ Approved requests move to a storekeeper or Facility Management officer for issue
    `partially_issued` or `issued`.
 4. Each issue creates append-only records in `request_fulfillments` and `stock_transactions`, plus audit entries for
    both the request and the stock balance.
-5. Storekeepers can only issue from locations they custody; Facility Management and system administrators can issue
-   across branches.
+5. Store officers can only issue from locations they custody; asset management officers and legacy facility
+   management officers can issue across branches.
 
 Stock issues are the first ledger transaction type; receipts, transfers and adjustments can reuse the same
 `stock_transactions` table.

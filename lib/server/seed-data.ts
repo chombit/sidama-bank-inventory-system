@@ -75,6 +75,9 @@ const user = (
 export const seedUsers: User[] = [
   user('u_admin', 'Tadesse Bekele', 'admin', 'system_admin', 'br_ho', 'dp_it'),
   user('u_fmo', 'Meron Hailu', 'fm.officer', 'facility_management_officer', 'br_ho', 'dp_fm'),
+  user('u_asset', 'Rahel Tesfaye', 'asset.officer', 'asset_management_officer', 'br_ho', 'dp_fm'),
+  user('u_auth', 'Abebe Bikila', 'approving.authority', 'approving_authority', 'br_ho', 'dp_fin'),
+  user('u_hr', 'Meseret Kassa', 'hr.officer', 'hr_officer', 'br_ho', 'dp_hr'),
   user('u_store_ho', 'Dawit Alemu', 'store.ho', 'storekeeper', 'br_ho', 'dp_fm'),
   user('u_store_hws', 'Selamawit Desta', 'store.hws', 'storekeeper', 'br_hws', 'dp_hws_ops'),
   user('u_bm_hws', 'Getachew Tilahun', 'manager.hws', 'branch_manager', 'br_hws', 'dp_hws_ops'),

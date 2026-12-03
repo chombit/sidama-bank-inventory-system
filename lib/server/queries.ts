@@ -195,7 +195,12 @@ export async function categories() {
   return rows.map((r) => r.category)
 }
 
-const CUSTODIAN_ROLES: RoleId[] = ['storekeeper', 'facility_management_officer', 'branch_manager']
+const CUSTODIAN_ROLES: RoleId[] = [
+  'storekeeper',
+  'asset_management_officer',
+  'facility_management_officer',
+  'branch_manager',
+]
 
 export async function custodianCandidates(branchId?: string) {
   const params: unknown[] = [...CUSTODIAN_ROLES, branchId ?? null]

@@ -244,7 +244,7 @@ export async function decideRequest(_prev: ActionState, formData: FormData): Pro
       if (decision === 'rejected') return `${request.reference} rejected`
       return nextStatus === 'approved'
         ? `${request.reference} approved`
-        : `${request.reference} cleared for Facility Management review`
+        : `${request.reference} cleared for Approving Authority review`
     })
 
     revalidatePath('/requests')

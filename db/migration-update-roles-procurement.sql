@@ -1,7 +1,11 @@
 -- Add procurement permissions to roles
 -- Run this after migration-add-ethiopian-fields.sql
+--
+-- NOTE: db/migration-role-model.sql supersedes this file and must be applied last.
+-- This file no longer grants approval or execution permissions to the System
+-- Administrator, so separation of duties is preserved even if it is re-run.
 
--- Update System Administrator role to include all procurement permissions
+-- Update System Administrator role to include procurement view permissions
 UPDATE roles 
 SET permissions = JSON_ARRAY(
   'dashboard.view',
@@ -13,12 +17,17 @@ SET permissions = JSON_ARRAY(
   'stock.view',
   'roles.view',
   'audit.view',
-  'requests.view', 'requests.create', 'requests.approve', 'requests.fulfill',
+  'requests.view',
   'suppliers.view', 'suppliers.manage',
-  'purchases.view', 'purchases.manage',
-  'grv.view', 'grv.manage',
-  'giv.view', 'giv.manage',
-  'serials.view', 'serials.manage',
+  'purchases.view',
+  'grv.view',
+  'giv.view',
+  'serials.view',
+  'assets.view',
+  'adjustments.view',
+  'returns.view',
+  'reports.view',
+  'notifications.view',
   'scope.all_branches'
 )
 WHERE id = 'system_admin';
@@ -33,12 +42,17 @@ SET permissions = JSON_ARRAY(
   'users.view',
   'items.view', 'items.manage',
   'stock.view',
-  'requests.view', 'requests.approve', 'requests.fulfill',
+  'requests.view', 'requests.fulfill',
   'suppliers.view', 'suppliers.manage',
   'purchases.view', 'purchases.manage',
   'grv.view', 'grv.manage',
   'giv.view', 'giv.manage',
   'serials.view', 'serials.manage',
+  'assets.view', 'assets.manage',
+  'adjustments.view',
+  'returns.view',
+  'reports.view',
+  'notifications.view',
   'scope.all_branches'
 )
 WHERE id = 'facility_management_officer';

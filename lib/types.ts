@@ -14,14 +14,18 @@ export type RequestUrgency = 'normal' | 'urgent'
 
 export type RoleId =
   | 'system_admin'
-  | 'facility_management_officer'
+  | 'asset_management_officer'
   | 'storekeeper'
   | 'branch_manager'
   | 'department_head'
   | 'employee'
-  | 'approver'
+  | 'approving_authority'
+  | 'hr_officer'
   | 'internal_auditor'
   | 'it_security'
+  // Legacy roles retained so existing accounts keep working until they are migrated.
+  | 'facility_management_officer'
+  | 'approver'
 
 export interface Role {
   id: RoleId
