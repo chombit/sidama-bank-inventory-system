@@ -1,0 +1,172 @@
+import type { Role, RoleId } from './types'
+
+export const PERMISSIONS = {
+  'dashboard.view': 'View dashboard',
+  'branches.view': 'View branches',
+  'branches.manage': 'Create and edit branches',
+  'departments.view': 'View departments',
+  'departments.manage': 'Create and edit departments',
+  'locations.view': 'View locations',
+  'locations.manage': 'Create and edit locations, assign custodians',
+  'users.view': 'View users',
+  'users.manage': 'Create and edit users, assign roles',
+  'users.unlock': 'Unlock locked accounts',
+  'items.view': 'View item catalogue',
+  'items.manage': 'Create and edit items',
+  'stock.view': 'View stock balances',
+  'roles.view': 'View roles and permissions',
+  'audit.view': 'View audit trail',
+  'requests.view': 'View item requests',
+  'requests.create': 'Raise and cancel item requests',
+  'requests.approve': 'Review and decide item requests',
+  'requests.fulfill': 'Issue approved requests and record stock movements',
+  'suppliers.view': 'View suppliers',
+  'suppliers.manage': 'Create and edit suppliers',
+  'purchases.view': 'View purchase receipts',
+  'purchases.manage': 'Create and edit purchase receipts',
+  'grv.view': 'View goods receiving vouchers',
+  'grv.manage': 'Create and inspect goods receiving vouchers',
+  'giv.view': 'View goods issue vouchers',
+  'giv.manage': 'Create goods issue vouchers',
+  'serials.view': 'View serial number tracking',
+  'serials.manage': 'Manage serial numbers',
+  'scope.all_branches': 'Access data across all branches',
+  'scope.own_locations': 'Restricted to locations in own custody',
+} as const
+
+export type Permission = keyof typeof PERMISSIONS
+
+const ALL = Object.keys(PERMISSIONS).filter(
+  (p) => p !== 'scope.own_locations',
+) as Permission[]
+
+export const ROLES: Record<RoleId, Omit<Role, 'id'> & { permissions: Permission[] }> = {
+  system_admin: {
+    name: 'System Administrator',
+    description: 'Full configuration, user administration and emergency approvals across the bank.',
+    permissions: ALL,
+  },
+  facility_management_officer: {
+    name: 'Facility Management Officer',
+    description: 'Maintains the catalogue, approves high-value requests and issues stock from any branch.',
+    permissions: [
+      'dashboard.view',
+      'branches.view',
+      'departments.view',
+      'locations.view',
+      'locations.manage',
+      'users.view',
+      'items.view',
+      'items.manage',
+      'stock.view',
+      'requests.view',
+      'requests.approve',
+      'requests.fulfill',
+      'suppliers.view',
+      'suppliers.manage',
+      'purchases.view',
+      'purchases.manage',
+      'grv.view',
+      'grv.manage',
+      'giv.view',
+      'giv.manage',
+      'serials.view',
+      'serials.manage',
+      'scope.all_branches',
+    ],
+  },
+  storekeeper: {
+    name: 'Storekeeper',
+    description: 'Custodian of assigned stores; issues approved requests from locations in own custody.',
+    permissions: [
+      'dashboard.view',
+      'locations.view',
+      'items.view',
+      'stock.view',
+      'requests.view',
+      'requests.fulfill',
+      'grv.view',
+      'grv.manage',
+      'giv.view',
+      'giv.manage',
+      'serials.view',
+      'scope.own_locations',
+    ],
+  },
+  branch_manager: {
+    name: 'Branch Manager',
+    description: 'Oversees departments, staff, stock and first-level approvals within own branch.',
+    permissions: [
+      'dashboard.view',
+      'departments.view',
+      'departments.manage',
+      'locations.view',
+      'users.view',
+      'items.view',
+      'stock.view',
+      'requests.view',
+      'requests.create',
+      'requests.approve',
+    ],
+  },
+  department_head: {
+    name: 'Department Head',
+    description: 'Views departmental staff and performs first-level review of requests.',
+    permissions: [
+      'dashboard.view',
+      'departments.view',
+      'users.view',
+      'items.view',
+      'stock.view',
+      'requests.view',
+      'requests.create',
+      'requests.approve',
+    ],
+  },
+  employee: {
+    name: 'Employee / Requester',
+    description: 'Browses the item catalogue and raises item requests.',
+    permissions: ['dashboard.view', 'items.view', 'requests.view', 'requests.create'],
+  },
+  approver: {
+    name: 'Approver',
+    description: 'Provides first-level review of requests raised by others; cannot approve own requests.',
+    permissions: ['dashboard.view', 'items.view', 'stock.view', 'requests.view', 'requests.approve'],
+  },
+  internal_auditor: {
+    name: 'Internal Auditor',
+    description: 'Read-only access to all records, requests and the audit trail.',
+    permissions: [
+      'dashboard.view',
+      'branches.view',
+      'departments.view',
+      'locations.view',
+      'users.view',
+      'items.view',
+      'stock.view',
+      'roles.view',
+      'audit.view',
+      'requests.view',
+      'scope.all_branches',
+    ],
+  },
+  it_security: {
+    name: 'IT Security',
+    description: 'Monitors access, unlocks accounts and reviews the audit trail.',
+    permissions: [
+      'dashboard.view',
+      'branches.view',
+      'users.view',
+      'users.unlock',
+      'roles.view',
+      'audit.view',
+      'scope.all_branches',
+    ],
+  },
+}
+
+export const ROLE_IDS = Object.keys(ROLES) as RoleId[]
+
+export function roleHas(roleId: RoleId, permission: Permission) {
+  return ROLES[roleId].permissions.includes(permission)
+}

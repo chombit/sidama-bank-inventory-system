@@ -1,0 +1,84 @@
+# Sidama Bank IAMS
+
+Internal Inventory & Asset Management System built with Next.js 16, React 19, Tailwind v4 and **MySQL 8+**.
+
+## Requirements
+
+- Node.js 20+ and pnpm 12
+- MySQL 8.0+ (InnoDB, case-insensitive `utf8mb4` collation)
+
+## Setup
+
+1. Install dependencies:
+
+   ```bash
+   pnpm install
+   ```
+
+2. Create a MySQL database and user. Quick local option with Docker:
+
+   ```bash
+   docker run --name sidama-mysql -e MYSQL_ROOT_PASSWORD=root \
+     -e MYSQL_DATABASE=sidama_iam -e MYSQL_USER=sidama -e MYSQL_PASSWORD=sidama \
+     -p 3306:3306 -d mysql:8
+   ```
+
+3. Copy `.env.example` to `.env` and adjust the connection string:
+
+   ```bash
+   cp .env.example .env
+   ```
+
+   `DATABASE_URL` must be a MySQL URI: `mysql://user:password@host:3306/database`.
+
+4. Load the schema and demo data:
+
+   ```bash
+   mysql -u sidama -p sidama_iam < db/schema.sql
+   mysql -u sidama -p sidama_iam < db/seed.sql
+   ```
+
+5. Start the app:
+
+   ```bash
+   pnpm dev
+   ```
+
+   Sign in with any seeded username (for example `admin`) and password `Sidama@2026`.
+
+## Database notes
+
+- The schema lives in `db/schema.sql`; the append-only audit trail is protected by MySQL triggers.
+- `lib/server/db.ts` is the only module that talks to MySQL. Existing query strings use PostgreSQL-style
+  `$1` placeholders, `"aliases"` and `::casts`; this layer translates them to MySQL syntax and normalises
+  `DATETIME` values back to ISO strings for the UI.
+- `lib/rbac.ts` is the authoritative source for roles and permissions. The `roles` table is seeded for
+  reference only; changing it does not change what a user can do.
+
+## Request approvals
+
+Item requests use a bank-style maker-checker flow:
+
+1. The requester submits an item, quantity, business justification and required-by date.
+2. A department head, branch manager or designated approver completes level 1 review. Department heads are
+   restricted to their own department; branch managers cover their branch.
+3. Fixed assets and requests estimated at **ETB 50,000 or more** also need level 2 clearance from Facility
+   Management. System administrators can cover either level in an emergency.
+4. nobody can approve their own request. Every submission, decision and blocked self-approval is written to
+   the append-only audit trail, and decisions are stored in an append-only `request_approvals` table.
+
+## Fulfillment and stock movements
+
+Approved requests move to a storekeeper or Facility Management officer for issue:
+
+1. The fulfillment tab lists approved and partially issued requests in the user’s scope.
+2. The issuer selects a stock location in the request’s branch and records the quantity issued.
+3. The system checks available stock (`on_hand - reserved`), reduces `on_hand_quantity`, and moves the request to
+   `partially_issued` or `issued`.
+4. Each issue creates append-only records in `request_fulfillments` and `stock_transactions`, plus audit entries for
+   both the request and the stock balance.
+5. Storekeepers can only issue from locations they custody; Facility Management and system administrators can issue
+   across branches.
+
+Stock issues are the first ledger transaction type; receipts, transfers and adjustments can reuse the same
+`stock_transactions` table.
