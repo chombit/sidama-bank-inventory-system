@@ -295,10 +295,12 @@ async function attachRequestLines(rows: RequestHeader[]): Promise<ItemRequest[]>
             COALESCE(l.description, '') AS description,
             l.unit_of_measurement AS \`unitOfMeasurement\`, l.item_type AS \`itemType\`,
             l.quantity, l.issued_quantity AS \`issuedQuantity\`,
-            (l.quantity - l.issued_quantity) AS \`remainingQuantity\`,
+            l.cancelled_quantity AS \`cancelledQuantity\`,
+            (l.quantity - l.issued_quantity - l.cancelled_quantity) AS \`remainingQuantity\`,
             l.unit_cost AS \`unitCost\`, l.estimated_cost AS \`estimatedCost\`,
             l.requires_stock AS \`requiresStock\`,
-            l.already_ordered_reference AS \`alreadyOrderedReference\`
+            l.already_ordered_reference AS \`alreadyOrderedReference\`,
+            l.cancellation_reason AS \`cancellationReason\`
      FROM item_request_lines l
      LEFT JOIN items i ON i.id = l.item_id
      WHERE l.request_id IN (${placeholders})

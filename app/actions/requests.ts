@@ -19,6 +19,8 @@ import {
   sqlOne,
   transaction,
 } from '@/lib/server/db'
+import { createGIVForIssue } from '@/lib/server/queries-giv'
+import { notifyLowStock } from '@/lib/server/notifications'
 import { UNAUTHORIZED, fieldError, formObject, validationError } from '@/lib/server/action-utils'
 
 const requestLineSchema = z.object({
@@ -436,11 +438,13 @@ export async function issueRequest(_prev: ActionState, formData: FormData): Prom
         unitOfMeasurement: string
         quantity: number
         issuedQuantity: number
+        cancelledQuantity: number
         requiresStock: number | boolean
       }>(
         `SELECT id, item_id AS "itemId", item_name AS "itemName",
                 unit_of_measurement AS "unitOfMeasurement", quantity,
-                issued_quantity AS "issuedQuantity", requires_stock AS "requiresStock"
+                issued_quantity AS "issuedQuantity", cancelled_quantity AS "cancelledQuantity",
+                requires_stock AS "requiresStock"
          FROM item_request_lines WHERE id = $1 AND request_id = $2 FOR UPDATE`,
         [lineId, request.id],
       )
@@ -449,7 +453,8 @@ export async function issueRequest(_prev: ActionState, formData: FormData): Prom
         throw new RequestError('Unlisted items are procured outside stock and cannot be issued here.')
       }
 
-      const remaining = line.quantity - line.issuedQuantity
+      const remaining = line.quantity - line.issuedQuantity - line.cancelledQuantity
+      if (remaining <= 0) throw new RequestError('This line has no outstanding quantity left to issue.')
       if (quantity > remaining) {
         throw new RequestError(`Only ${remaining} ${line.unitOfMeasurement}(s) remain to be issued on this line.`)
       }
@@ -490,17 +495,38 @@ export async function issueRequest(_prev: ActionState, formData: FormData): Prom
         ])
       )
 
+      const giv = await createGIVForIssue(tx, {
+        requestId: request.id,
+        requestReference: request.reference,
+        departmentId: request.departmentId,
+        requesterId: request.requesterId,
+        locationId: location.id,
+        itemId: line.itemId,
+        quantity,
+        issuedBy: ctx.user.id,
+        note: note || `Issued against ${request.reference} — ${line.itemName}.`,
+      })
       await tx.query(
         `INSERT INTO request_fulfillments
-          (request_id, line_id, reference, location_id, quantity_issued, issued_by, issued_at, note)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-        [request.id, line.id, fulfillmentReference, location.id, quantity, ctx.user.id, issuedAt, note],
+          (request_id, line_id, giv_id, reference, location_id, quantity_issued, issued_by, issued_at, note)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        [
+          request.id,
+          line.id,
+          giv.id,
+          fulfillmentReference,
+          location.id,
+          quantity,
+          ctx.user.id,
+          issuedAt,
+          note,
+        ],
       )
       await tx.query(
         `INSERT INTO stock_transactions
           (reference, transaction_type, direction, item_id, location_id, quantity, balance_after,
-           related_request_id, performed_by, performed_at, note)
-         VALUES ($1, 'REQUEST_ISSUE', 'out', $2, $3, $4, $5, $6, $7, $8, $9)`,
+           related_request_id, giv_id, performed_by, performed_at, note)
+         VALUES ($1, 'REQUEST_ISSUE', 'out', $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
         [
           transactionReference,
           line.itemId,
@@ -508,6 +534,7 @@ export async function issueRequest(_prev: ActionState, formData: FormData): Prom
           quantity,
           balanceAfter,
           request.id,
+          giv.id,
           ctx.user.id,
           issuedAt,
           note || `Issued against ${request.reference} — ${line.itemName}.`,
@@ -519,18 +546,35 @@ export async function issueRequest(_prev: ActionState, formData: FormData): Prom
         [line.issuedQuantity + quantity, issuedAt, line.id],
       )
 
+      const item = await tx.queryOne<{ minimumStockLevel: number }>(
+        `SELECT minimum_stock_level AS "minimumStockLevel" FROM items WHERE id = $1`,
+        [line.itemId],
+      )
+      await notifyLowStock(tx, {
+        itemId: line.itemId,
+        itemName: line.itemName,
+        locationId: location.id,
+        locationName: location.name,
+        available: balanceAfter,
+        minimum: Number(item?.minimumStockLevel ?? 0),
+      })
+
       const allLines = await tx.query<{
         quantity: number
         issuedQuantity: number
+        cancelledQuantity: number
         requiresStock: number | boolean
       }>(
-        `SELECT quantity, issued_quantity AS "issuedQuantity", requires_stock AS "requiresStock"
+        `SELECT quantity, issued_quantity AS "issuedQuantity",
+                cancelled_quantity AS "cancelledQuantity", requires_stock AS "requiresStock"
          FROM item_request_lines WHERE request_id = $1`,
         [request.id],
       )
       const stockLines = allLines.filter((entry) => Boolean(entry.requiresStock))
-      const fullyIssued = stockLines.length > 0 && stockLines.every((entry) => entry.issuedQuantity >= entry.quantity)
-      const nextStatus: RequestStatus = fullyIssued ? 'issued' : 'partially_issued'
+      const fullyResolved =
+        stockLines.length > 0 &&
+        stockLines.every((entry) => entry.issuedQuantity + entry.cancelledQuantity >= entry.quantity)
+      const nextStatus: RequestStatus = fullyResolved ? 'issued' : 'partially_issued'
       await tx.query(`UPDATE item_requests SET status = $1, updated_at = $2 WHERE id = $3`, [
         nextStatus,
         issuedAt,
@@ -548,6 +592,7 @@ export async function issueRequest(_prev: ActionState, formData: FormData): Prom
           newValue: {
             status: nextStatus,
             reference: fulfillmentReference,
+            givNumber: giv.givNumber,
             lineId: line.id,
             itemName: line.itemName,
             location: location.name,
@@ -570,13 +615,162 @@ export async function issueRequest(_prev: ActionState, formData: FormData): Prom
         tx.query,
       )
 
-      return fullyIssued
-        ? `${request.reference} fully issued`
+      return fullyResolved
+        ? `${request.reference} fully issued — ${giv.givNumber}`
         : `${request.reference} · ${line.itemName} issued — ${remaining - quantity} remaining on line`
     })
 
     revalidatePath('/requests')
     revalidatePath('/')
+    return { status: 'success', message }
+  } catch (error) {
+    if (error instanceof RequestError) return { status: 'error', message: error.message }
+    throw error
+  }
+}
+
+const cancelOutstandingSchema = z.object({
+  requestId: z.string().min(1),
+  lineId: z.string().optional().transform((value) => value || null),
+  reason: z.string().trim().min(5, 'Record why the outstanding balance is no longer needed').max(1000),
+})
+
+/**
+ * Cancel the outstanding balance of a partially fulfilled request (3.3 step 5).
+ * The Department Head, Branch Manager or a store officer responsible for the
+ * request's branch may close the balance; the reason is kept on the line and in
+ * the audit trail.
+ */
+export async function cancelOutstanding(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const ctx = await authorizeAction('requests.view', 'request')
+  if (!ctx) return UNAUTHORIZED
+  const parsed = cancelOutstandingSchema.safeParse(formObject(formData))
+  if (!parsed.success) return validationError(parsed.error)
+  const { requestId, lineId, reason } = parsed.data
+
+  try {
+    const message = await transaction(async (tx) => {
+      const request = await tx.queryOne<{
+        id: string
+        reference: string
+        requesterId: string
+        departmentId: string | null
+        branchId: string
+        status: RequestStatus
+      }>(
+        `SELECT id, reference, requester_id AS "requesterId", department_id AS "departmentId",
+                branch_id AS "branchId", status
+         FROM item_requests WHERE id = $1 FOR UPDATE`,
+        [requestId],
+      )
+      if (!request) throw new RequestError('Request not found.')
+      if (!canAccessBranch(ctx, request.branchId)) {
+        throw new RequestError('This request belongs to another branch.')
+      }
+      if (request.status !== 'approved' && request.status !== 'partially_issued') {
+        throw new RequestError('Only approved or partially issued requests have an outstanding balance to cancel.')
+      }
+
+      const isDepartmentHead =
+        ctx.user.roleId === 'department_head' && ctx.user.departmentId === request.departmentId
+      const isBranchManager = ctx.user.roleId === 'branch_manager' && ctx.user.branchId === request.branchId
+      const isResponsibleStore = can(ctx, 'requests.fulfill')
+      if (!isDepartmentHead && !isBranchManager && !isResponsibleStore) {
+        throw new RequestError('Only the Department Head, Branch Manager or a store officer can cancel an outstanding balance.')
+      }
+
+      const lines = await tx.query<{
+        id: string
+        itemName: string
+        quantity: number
+        issuedQuantity: number
+        cancelledQuantity: number
+        requiresStock: number | boolean
+      }>(
+        `SELECT id, item_name AS "itemName", quantity, issued_quantity AS "issuedQuantity",
+                cancelled_quantity AS "cancelledQuantity", requires_stock AS "requiresStock"
+         FROM item_request_lines
+         WHERE request_id = $1 ${lineId ? 'AND id = $2' : ''}
+         FOR UPDATE`,
+        lineId ? [requestId, lineId] : [requestId],
+      )
+      if (lineId && lines.length === 0) throw new RequestError('Request line not found.')
+
+      const cancellable = lines.filter(
+        (line) =>
+          Boolean(line.requiresStock) &&
+          line.quantity - line.issuedQuantity - line.cancelledQuantity > 0,
+      )
+      if (cancellable.length === 0) {
+        throw new RequestError('This request has no outstanding stock balance to cancel.')
+      }
+
+      const cancelledAt = now()
+      for (const line of cancellable) {
+        const outstanding = line.quantity - line.issuedQuantity - line.cancelledQuantity
+        await tx.query(
+          `UPDATE item_request_lines
+           SET cancelled_quantity = cancelled_quantity + $1, cancellation_reason = $2, updated_at = $3
+           WHERE id = $4`,
+          [outstanding, reason, cancelledAt, line.id],
+        )
+      }
+
+      const allLines = await tx.query<{
+        quantity: number
+        issuedQuantity: number
+        cancelledQuantity: number
+        requiresStock: number | boolean
+      }>(
+        `SELECT quantity, issued_quantity AS "issuedQuantity",
+                cancelled_quantity AS "cancelledQuantity", requires_stock AS "requiresStock"
+         FROM item_request_lines WHERE request_id = $1`,
+        [requestId],
+      )
+      const stockLines = allLines.filter((entry) => Boolean(entry.requiresStock))
+      const allResolved = stockLines.every(
+        (entry) => entry.issuedQuantity + entry.cancelledQuantity >= entry.quantity,
+      )
+      const anyIssued = stockLines.some((entry) => entry.issuedQuantity > 0)
+      const nextStatus: RequestStatus = allResolved
+        ? anyIssued
+          ? 'issued'
+          : 'cancelled'
+        : anyIssued
+          ? 'partially_issued'
+          : 'approved'
+
+      await tx.query(`UPDATE item_requests SET status = $1, updated_at = $2 WHERE id = $3`, [
+        nextStatus,
+        cancelledAt,
+        requestId,
+      ])
+      await writeAudit(
+        {
+          userId: ctx.user.id,
+          username: ctx.user.username,
+          action: 'OUTSTANDING_CANCELLED',
+          entityType: 'request',
+          entityId: requestId,
+          oldValue: { status: request.status },
+          newValue: {
+            status: nextStatus,
+            reason,
+            lines: cancellable.map((line) => ({
+              lineId: line.id,
+              itemName: line.itemName,
+              cancelledQuantity: line.quantity - line.issuedQuantity - line.cancelledQuantity,
+            })),
+          },
+        },
+        tx.query,
+      )
+
+      return `${request.reference} outstanding balance cancelled`
+    })
+
+    revalidatePath('/requests')
+    revalidatePath(`/requests/${requestId}`)
     return { status: 'success', message }
   } catch (error) {
     if (error instanceof RequestError) return { status: 'error', message: error.message }

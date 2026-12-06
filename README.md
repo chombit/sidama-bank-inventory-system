@@ -4,7 +4,7 @@ Internal Inventory & Asset Management System built with Next.js 16, React 19, Ta
 
 ## Requirements
 
-- Node.js 20+ and pnpm 12
+- Node.js 20+ and npm 10+
 - MySQL 8.0+ (InnoDB, case-insensitive `utf8mb4` collation)
 
 ## Setup
@@ -12,7 +12,7 @@ Internal Inventory & Asset Management System built with Next.js 16, React 19, Ta
 1. Install dependencies:
 
    ```bash
-   pnpm install
+   npm install
    ```
 
 2. Create a MySQL database and user. Quick local option with Docker:
@@ -48,16 +48,17 @@ Internal Inventory & Asset Management System built with Next.js 16, React 19, Ta
    mysql -u sidama -p sidama_iam < db/migration-update-roles-procurement.sql
    mysql -u sidama -p sidama_iam < db/migration-request-lines.sql
    mysql -u sidama -p sidama_iam < db/migration-role-model.sql
+   mysql -u sidama -p sidama_iam < db/migration-consumables-workflows.sql
    ```
 
    `db/migration-add-ethiopian-fields.sql` must run before `db/migration-request-lines.sql`.
-   `db/migration-role-model.sql` must be applied last; it enforces the
-   separation-of-duties rules for the adopted role model.
+   `db/migration-role-model.sql` must be applied before `db/migration-consumables-workflows.sql`;
+   together they enforce the separation-of-duties rules and add the consumables workflow tables.
 
 5. Start the app:
 
    ```bash
-   pnpm dev
+   npm run dev
    ```
 
    Sign in with any seeded username (for example `admin`) and password `Sidama@2026`.
@@ -106,13 +107,53 @@ Approved requests move to a store officer or asset management officer for issue:
 1. The fulfillment tab lists approved and partially issued requests in the user’s scope.
 2. The issuer selects a request line, then a stock location in the request’s branch, and records the quantity
    issued for that line. Each line keeps its own issued quantity and remaining balance.
-3. Unlisted lines are procured outside stock and are never issued through the stock ledger.
+3. Unlisted lines are procured outside stock until they arrive. A store officer registers the item from
+   the request dialog, which creates a catalogue entry, receives the quantity on an accepted GRV and links
+   the receipt to the original line. The item can then be issued like any other stock.
 4. The system checks available stock (`on_hand - reserved`), reduces `on_hand_quantity`, and moves the request
    to `partially_issued` once any stock line is issued, or `issued` when every stock-backed line is complete.
 5. Each issue creates append-only records in `request_fulfillments` (linked to its request line) and
-   `stock_transactions`, plus audit entries for both the request and the stock balance.
+   `stock_transactions`, plus audit entries for both the request and the stock balance. It also generates a
+   Goods Issue Voucher (GIV) with the issued item, quantity and serial numbers.
 6. Store officers can only issue from locations they custody; asset management officers and legacy facility
    management officers can issue across branches.
+7. Every delivery keeps its own signed acknowledgement. The acknowledgement reference is recorded on the GIV
+   and shown against its fulfillment in the request trail, so partially fulfilled requests retain one signed
+   form per delivery. Fulfillments are append-only; the acknowledgement is read through the linked GIV.
 
-Stock issues are the first ledger transaction type; receipts, transfers and adjustments can reuse the same
-`stock_transactions` table.
+## Outstanding balances and notifications
+
+- When an approved or partially issued request still has an outstanding stock line, the Department Head,
+  Branch Manager or a store officer can cancel the balance with a recorded reason. Issued quantities are never
+  reversed; the cancelled quantity is stored on the request line and audited.
+- Accepting a GRV notifies the requesting department and store officers when the receipt can satisfy an
+  outstanding balance.
+- After every stock movement (issue, receipt, adjustment or return) the system compares the available balance
+  with the item’s minimum stock level and raises a de-duplicated in-app notification for the store audience.
+- Notifications appear under **Overview → Notifications**; unread alerts can be marked individually or all at
+  once.
+
+## Adjustments and write-offs
+
+- Losses, damage, expiry and count corrections are raised by a store officer with item, location, direction,
+  reason, quantity, explanation and optional evidence.
+- Adjustments above `ADJUSTMENT_APPROVAL_THRESHOLD` units (default 10, configurable by environment variable)
+  require Approving Authority clearance. Smaller adjustments post immediately.
+- Approval posts an append-only `ADJUSTMENT` row to the stock ledger and updates the balance. Rejection leaves
+  stock untouched. No stock balance is edited directly, and nobody may approve an adjustment they raised.
+- Adjustments apply to consumables; fixed assets are handled by the asset register workflows.
+
+## Returns
+
+- Unused, damaged and clearance returns record the item, quantity, reason, condition, returning employee,
+  receiving officer, notes and acknowledgement reference.
+- Serviceable returns can be posted back to stock immediately; damaged or unserviceable items stay under
+  inspection, are not available for issue, and can be sent for repair or proposed for disposal.
+- Returned stock is written to the ledger as a `RETURN` entry so the movement remains auditable.
+
+## Serial numbers
+
+Serial numbers received on a GRV and issued on a GIV are tracked per item at **Procurement → Serial numbers**,
+with current location, custodian, status and the linked receipt/issue documents.
+
+Stock issues, receipts, returns and adjustments share the same append-only `stock_transactions` ledger.

@@ -14,7 +14,10 @@ export interface NavGroup {
 export const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Overview',
-    items: [{ href: '/', label: 'Dashboard', permission: 'dashboard.view' }],
+    items: [
+      { href: '/', label: 'Dashboard', permission: 'dashboard.view' },
+      { href: '/notifications', label: 'Notifications', permission: 'notifications.view' },
+    ],
   },
   {
     label: 'Organisation',
@@ -31,6 +34,8 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: '/items', label: 'Item catalogue', permission: 'items.view' },
       { href: '/stock', label: 'Stock balances', permission: 'stock.view' },
       { href: '/requests', label: 'Item requests', permission: 'requests.view' },
+      { href: '/adjustments', label: 'Adjustments & write-offs', permission: 'adjustments.view' },
+      { href: '/returns', label: 'Item returns', permission: 'returns.view' },
     ],
   },
   {

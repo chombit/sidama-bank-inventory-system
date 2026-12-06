@@ -23,7 +23,7 @@ INSERT INTO roles (id, name, description, permissions) VALUES
 ('employee', 'Department Employee', 'Browses the item catalogue and raises item requests for their department.',
   JSON_ARRAY('dashboard.view','items.view','requests.view','requests.create','notifications.view')),
 ('approving_authority', 'Approving Authority', 'Provides final approval for fixed assets and high-value requests. Cannot approve a request they raised.',
-  JSON_ARRAY('dashboard.view','branches.view','departments.view','locations.view','items.view','stock.view','requests.view','requests.approve','purchases.view','grv.view','assets.view','reports.view','reports.export','notifications.view','delegations.manage','scope.all_branches')),
+  JSON_ARRAY('dashboard.view','branches.view','departments.view','locations.view','items.view','stock.view','requests.view','requests.approve','purchases.view','grv.view','assets.view','adjustments.view','adjustments.approve','returns.view','reports.view','reports.export','notifications.view','delegations.manage','scope.all_branches')),
 ('hr_officer', 'HR Officer', 'Confirms employee return of assets and stock, and processes department and exit clearance cases.',
   JSON_ARRAY('dashboard.view','departments.view','users.view','items.view','stock.view','requests.view','assets.view','clearance.view','clearance.manage','reports.view','reports.export','notifications.view','scope.all_branches')),
 ('internal_auditor', 'Internal Auditor', 'Read-only access to all records, transactions, reports and the audit trail.',

@@ -1,5 +1,6 @@
 import 'server-only'
 import { newId, now, sql, sqlOne, transaction, type SqlRunner } from './db'
+import { notifyOutstandingBalance } from './notifications'
 
 /** The status values supported by goods_receiving_vouchers.status. */
 export type GRVRecordStatus = 'pending' | 'inspected' | 'accepted' | 'rejected'
@@ -351,11 +352,47 @@ async function receiveStockForGRV(
         `Received on GRV ${grvId}.`,
       ],
     )
+
+    // A receipt may now satisfy partially issued requests for the same item (3.3 step 3).
+    const recipients = await tx.query<{ id: string; reference: string }>(
+      `SELECT DISTINCT r.id, r.reference
+       FROM item_requests r
+       JOIN item_request_lines l ON l.request_id = r.id
+       JOIN locations loc ON loc.id = $2
+       WHERE l.item_id = $1 AND l.requires_stock = 1
+         AND (l.quantity - l.issued_quantity - l.cancelled_quantity) > 0
+         AND r.status IN ('approved', 'partially_issued')
+         AND r.branch_id = loc.branch_id`,
+      [item.itemId, locationId],
+    )
+    if (recipients.length > 0) {
+      const itemRow = await tx.queryOne<{ name: string; unit: string }>(
+        `SELECT name, unit_of_measurement AS unit FROM items WHERE id = $1`,
+        [item.itemId],
+      )
+      const locationRow = await tx.queryOne<{ name: string }>(
+        `SELECT name FROM locations WHERE id = $1`,
+        [locationId],
+      )
+      for (const request of recipients) {
+        const outstanding = await tx.queryOne<{ remaining: number }>(
+          `SELECT (l.quantity - l.issued_quantity - l.cancelled_quantity) AS remaining
+           FROM item_request_lines l WHERE l.request_id = $1 AND l.item_id = $2
+           ORDER BY remaining DESC LIMIT 1`,
+          [request.id, item.itemId],
+        )
+        await notifyOutstandingBalance(tx, request.id, {
+          itemName: itemRow?.name ?? 'Item',
+          outstanding: Number(outstanding?.remaining ?? 0),
+          unit: itemRow?.unit ?? 'unit',
+          locationName: locationRow?.name ?? 'the store',
+        })
+      }
+    }
   }
 }
 
-export async function generateGRVNumber(): Promise<string> {
-  const year = new Date().getFullYear()
+export async function generateGRVNumber(): Promise<string> {  const year = new Date().getFullYear()
   const prefix = `GRV-${year}-`
   const row = await sqlOne<{ lastNum: string | null }>(
     `SELECT grv_number AS \`lastNum\` FROM goods_receiving_vouchers
@@ -389,4 +426,156 @@ export async function getPurchaseReceiptItems(receiptId: string) {
   )
 
   return rows.map((row) => ({ ...row, quantity: Number(row.quantity), unitPrice: Number(row.unitPrice) }))
+}
+
+export interface UnlistedLineTarget {
+  lineId: string
+  requestId: string
+  requestReference: string
+  requestStatus: string
+  branchId: string
+  departmentId: string | null
+  requesterId: string
+  itemName: string
+  description: string | null
+  unitOfMeasurement: string
+  itemType: 'consumable' | 'fixed_asset' | null
+  quantity: number
+  issuedQuantity: number
+  cancelledQuantity: number
+  remainingQuantity: number
+  unitCost: number
+}
+
+/** Unlisted request lines that still need to be registered when the item arrives (3.4). */
+export async function listUnlistedTargets(requestId: string) {
+  return sql<UnlistedLineTarget>(
+    `SELECT l.id AS \`lineId\`, r.id AS \`requestId\`, r.reference AS \`requestReference\`,
+            r.status AS \`requestStatus\`, r.branch_id AS \`branchId\`,
+            r.department_id AS \`departmentId\`, r.requester_id AS \`requesterId\`,
+            l.item_name AS \`itemName\`, l.description,
+            l.unit_of_measurement AS \`unitOfMeasurement\`, l.item_type AS \`itemType\`,
+            l.quantity, l.issued_quantity AS \`issuedQuantity\`,
+            l.cancelled_quantity AS \`cancelledQuantity\`,
+            (l.quantity - l.issued_quantity - l.cancelled_quantity) AS \`remainingQuantity\`,
+            l.unit_cost AS \`unitCost\`
+     FROM item_request_lines l
+     JOIN item_requests r ON r.id = l.request_id
+     WHERE l.request_id = $1 AND l.requires_stock = 0 AND l.item_id IS NULL
+       AND r.status IN ('approved', 'partially_issued')
+       AND (l.quantity - l.issued_quantity - l.cancelled_quantity) > 0
+     ORDER BY l.line_number`,
+    [requestId],
+  )
+}
+
+export class UnlistedReceiptError extends Error {}
+
+/**
+ * Register an unlisted item when it arrives and link the receipt to the pending
+ * request line (3.4 step 4). The item is added to the catalogue so it can be
+ * issued from stock with a GIV, and the receipt is accepted in the same
+ * transaction so the stock ledger stays consistent.
+ */
+export async function receiveUnlistedLine(input: {
+  requestId: string
+  lineId: string
+  locationId: string
+  quantity: number
+  conditionNotes: string | null
+  performedBy: string
+}) {
+  const grvId = newId('grv')
+  const grvNumber = await generateGRVNumber()
+  const timestamp = now()
+
+  return transaction(async (tx) => {
+    const line = await tx.queryOne<{
+      lineId: string
+      itemName: string
+      description: string | null
+      unitOfMeasurement: string
+      itemType: 'consumable' | 'fixed_asset' | null
+      quantity: number
+      issuedQuantity: number
+      cancelledQuantity: number
+      requiresStock: number | boolean
+      itemId: string | null
+      unitCost: number
+      requestId: string
+      branchId: string
+    }>(
+      `SELECT l.id AS \`lineId\`, l.item_name AS \`itemName\`, l.description,
+              l.unit_of_measurement AS \`unitOfMeasurement\`, l.item_type AS \`itemType\`,
+              l.quantity, l.issued_quantity AS \`issuedQuantity\`,
+              l.cancelled_quantity AS \`cancelledQuantity\`, l.requires_stock AS \`requiresStock\`,
+              l.item_id AS \`itemId\`, l.unit_cost AS \`unitCost\`,
+              r.id AS \`requestId\`, r.branch_id AS \`branchId\`
+       FROM item_request_lines l
+       JOIN item_requests r ON r.id = l.request_id
+       WHERE l.id = $1 AND l.request_id = $2 FOR UPDATE`,
+      [input.lineId, input.requestId],
+    )
+    if (!line) throw new UnlistedReceiptError('Request line not found.')
+    if (Boolean(line.requiresStock) || line.itemId) {
+      throw new UnlistedReceiptError('Only unlisted lines can be registered through this workflow.')
+    }
+
+    const outstanding = line.quantity - line.issuedQuantity - line.cancelledQuantity
+    if (input.quantity > outstanding) {
+      throw new UnlistedReceiptError(`Only ${outstanding} unit(s) remain outstanding on this line.`)
+    }
+
+    const itemId = newId('itm')
+    const itemCode = `UNL-${newId('unl').slice(-8).toUpperCase()}`
+    await tx.query(
+      `INSERT INTO items
+        (id, item_code, name, description, category, unit_of_measurement, item_type,
+         unit_cost, minimum_stock_level, maximum_stock_level, reorder_point, status,
+         has_serial_numbers, created_at, updated_at)
+       VALUES ($1,$2,$3,$4,'Unlisted / ad hoc',$5,$6,$7,0,0,0,'active',0,$8,$8)`,
+      [
+        itemId,
+        itemCode,
+        line.itemName,
+        line.description,
+        line.unitOfMeasurement,
+        line.itemType ?? 'consumable',
+        Number(line.unitCost ?? 0),
+        timestamp,
+      ],
+    )
+
+    await tx.query(
+      `UPDATE item_request_lines
+       SET item_id = $1, requires_stock = 1, item_type = $2, updated_at = $3
+       WHERE id = $4`,
+      [itemId, line.itemType ?? 'consumable', timestamp, input.lineId],
+    )
+
+    await tx.query(
+      `INSERT INTO goods_receiving_vouchers
+        (id, grv_number, receipt_id, received_date, location_id, received_by,
+         inspection_notes, status, created_at, updated_at)
+       VALUES ($1,$2,NULL,$3,$4,$5,$6,'accepted',$7,$7)`,
+      [
+        grvId,
+        grvNumber,
+        timestamp.slice(0, 10),
+        input.locationId,
+        input.performedBy,
+        input.conditionNotes,
+        timestamp,
+      ],
+    )
+    await tx.query(
+      `INSERT INTO grv_items (grv_id, item_id, quantity, condition_notes)
+       VALUES ($1,$2,$3,$4)`,
+      [grvId, itemId, input.quantity, input.conditionNotes],
+    )
+
+    await receiveStockForGRV(tx, grvId, input.locationId, input.performedBy)
+
+    return { grvId, grvNumber, itemId, itemCode, itemName: line.itemName }
+  })
 }

@@ -21,6 +21,11 @@ export type AuditAction =
   | 'REQUEST_REJECTED'
   | 'REQUEST_ISSUED'
   | 'STOCK_DECREASED'
+  | 'STOCK_ADJUSTED'
+  | 'RETURN_RECORDED'
+  | 'OUTSTANDING_CANCELLED'
+  | 'ACKNOWLEDGEMENT_RECORDED'
+  | 'UNLISTED_RECEIVED'
 
 interface AuditInput {
   userId: string | null

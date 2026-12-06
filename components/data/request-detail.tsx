@@ -12,6 +12,8 @@ import { RequestStatusBadge } from '@/components/data/request-status-badge'
 import { RequestDecisionForm } from '@/components/forms/request-decision-form'
 import { RequestIssueForm } from '@/components/forms/request-issue-form'
 import { CancelRequestForm } from '@/components/forms/cancel-request-form'
+import { CancelOutstandingForm } from '@/components/forms/cancel-outstanding-form'
+import { UnlistedReceiptForm } from '@/components/forms/unlisted-receipt-form'
 import { approvalLevelLabel } from '@/lib/approvals'
 import { formatCurrency, formatDateTime, formatNumber } from '@/lib/format'
 import {
@@ -34,6 +36,14 @@ interface IssueStockOption {
   available: number
 }
 
+interface UnlistedLineOption {
+  lineId: string
+  requestReference: string
+  itemName: string
+  unitOfMeasurement: string
+  remainingQuantity: number
+}
+
 function Detail({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-0.5">
@@ -49,21 +59,35 @@ export function RequestDetail({
   fulfillments,
   stockTransactions,
   issuableStock,
+  unlistedTargets,
+  receivingLocations,
   approvableLevel,
   canCancel,
   canFulfill,
+  canCancelOutstanding,
+  canReceiveUnlisted,
 }: {
   request: ItemRequest
   approvals: RequestApproval[]
   fulfillments: RequestFulfillment[]
   stockTransactions: StockTransaction[]
   issuableStock: IssueStockOption[]
+  unlistedTargets: UnlistedLineOption[]
+  receivingLocations: { id: string; name: string }[]
   approvableLevel: 1 | 2 | null
   canCancel: boolean
   canFulfill: boolean
+  canCancelOutstanding: boolean
+  canReceiveUnlisted: boolean
 }) {
   const stockLines = request.lines.filter((line) => line.requiresStock)
-  const completedStockLines = stockLines.filter((line) => line.issuedQuantity >= line.quantity)
+  const completedStockLines = stockLines.filter(
+    (line) => line.issuedQuantity + line.cancelledQuantity >= line.quantity,
+  )
+  const showCancelOutstanding =
+    canCancelOutstanding &&
+    (request.status === 'approved' || request.status === 'partially_issued') &&
+    stockLines.some((line) => line.remainingQuantity > 0)
   const hasIssuableLine = request.lines.some(
     (line) =>
       line.requiresStock &&
@@ -72,6 +96,7 @@ export function RequestDetail({
       issuableStock.some((option) => option.itemId === line.itemId),
   )
   const showIssueButton = canFulfill && hasIssuableLine
+  const showUnlistedReceipt = canReceiveUnlisted && unlistedTargets.length > 0 && receivingLocations.length > 0
 
   return (
     <Dialog>
@@ -157,9 +182,25 @@ export function RequestDetail({
                       {formatNumber(line.quantity)} {line.unitOfMeasurement}
                     </td>
                     <td className="px-3 py-2 text-right tabular-nums">
-                      {line.requiresStock
-                        ? `${formatNumber(line.issuedQuantity)} / ${formatNumber(line.remainingQuantity)} left`
-                        : '—'}
+                      {line.requiresStock ? (
+                        <div className="flex flex-col items-end">
+                          <span>
+                            {formatNumber(line.issuedQuantity)} / {formatNumber(line.remainingQuantity)} left
+                          </span>
+                          {line.cancelledQuantity > 0 && (
+                            <span className="text-xs text-muted-foreground">
+                              {formatNumber(line.cancelledQuantity)} cancelled
+                            </span>
+                          )}
+                          {line.cancellationReason && (
+                            <span className="max-w-48 text-xs text-muted-foreground text-pretty">
+                              {line.cancellationReason}
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        '—'
+                      )}
                     </td>
                     <td className="px-3 py-2 text-right tabular-nums">{formatCurrency(line.estimatedCost)}</td>
                   </tr>
@@ -250,6 +291,13 @@ export function RequestDetail({
                         Stock ledger {movement.reference} · balance after {formatNumber(movement.balanceAfter)}
                       </p>
                     )}
+                    {fulfillment.acknowledgementReference ? (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Acknowledgement: <span className="font-mono">{fulfillment.acknowledgementReference}</span>
+                      </p>
+                    ) : (
+                      <p className="mt-1 text-xs text-warning">Signed acknowledgement outstanding</p>
+                    )}
                   </li>
                 )
               })}
@@ -260,7 +308,7 @@ export function RequestDetail({
           )}
         </section>
 
-        {(approvableLevel || canCancel || showIssueButton) && (
+        {(approvableLevel || canCancel || showIssueButton || showCancelOutstanding || showUnlistedReceipt) && (
           <div className="flex flex-wrap items-center gap-2 border-t pt-3">
             {approvableLevel && (
               <>
@@ -288,6 +336,22 @@ export function RequestDetail({
                 lines={request.lines}
                 stock={issuableStock}
                 trigger={<Button>Issue stock</Button>}
+              />
+            )}
+            {showUnlistedReceipt && (
+              <UnlistedReceiptForm
+                requestId={request.id}
+                lines={unlistedTargets}
+                locations={receivingLocations}
+                trigger={<Button variant="outline">Register unlisted receipt</Button>}
+              />
+            )}
+            {showCancelOutstanding && (
+              <CancelOutstandingForm
+                requestId={request.id}
+                reference={request.reference}
+                lines={request.lines}
+                trigger={<Button variant="outline">Cancel outstanding balance</Button>}
               />
             )}
             {canCancel && (

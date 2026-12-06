@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import {
+  Bell,
   Boxes,
   Building2,
   ClipboardList,
@@ -15,9 +16,11 @@ import {
   Package,
   PackageOpen,
   Receipt,
+  RotateCcw,
   ScrollText,
   Truck,
   Users,
+  Wrench,
   type LucideIcon,
 } from 'lucide-react'
 import {
@@ -44,6 +47,9 @@ const ICONS: Record<string, LucideIcon> = {
   '/items': Package,
   '/stock': Boxes,
   '/requests': ClipboardList,
+  '/adjustments': Wrench,
+  '/returns': RotateCcw,
+  '/notifications': Bell,
   '/suppliers': Truck,
   '/purchases': Receipt,
   '/grv': PackageOpen,

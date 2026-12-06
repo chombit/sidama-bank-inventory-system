@@ -243,13 +243,15 @@ export const REQUEST_JOINS = `
   LEFT JOIN locations l ON l.id = r.delivery_location_id`
 
 export const FULFILLMENT_COLS = (t = 'f') =>
-  `${t}.id, ${t}.request_id AS \`requestId\`, ${t}.line_id AS \`lineId\`, ${t}.reference, ${t}.location_id AS \`locationId\`,
+  `${t}.id, ${t}.request_id AS \`requestId\`, ${t}.line_id AS \`lineId\`, ${t}.giv_id AS \`givId\`, ${t}.reference, ${t}.location_id AS \`locationId\`,
    l.name AS \`locationName\`, ${t}.quantity_issued AS \`quantityIssued\`,
    ${t}.issued_by AS \`issuedBy\`, u.full_name AS \`issuedByName\`,
-   ${t}.issued_at AS \`issuedAt\`, ${t}.note`
+   ${t}.issued_at AS \`issuedAt\`, ${t}.note,
+   COALESCE(${t}.acknowledgement_reference, g.acknowledgement_reference) AS \`acknowledgementReference\``
 
 export const FULFILLMENT_JOINS = `
   JOIN locations l ON l.id = f.location_id
+  LEFT JOIN goods_issue_vouchers g ON g.id = f.giv_id
   JOIN users u ON u.id = f.issued_by`
 
 export const STOCK_TRANSACTION_COLS = (t = 'tx') =>

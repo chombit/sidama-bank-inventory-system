@@ -243,6 +243,8 @@ CREATE TABLE item_request_lines (
   item_type                 ENUM('consumable', 'fixed_asset') NULL,
   quantity                  INT NOT NULL,
   issued_quantity           INT NOT NULL DEFAULT 0,
+  cancelled_quantity        INT NOT NULL DEFAULT 0,
+  cancellation_reason       VARCHAR(1000) NULL,
   unit_cost                 DECIMAL(12,2) NOT NULL DEFAULT 0.00,
   estimated_cost            DECIMAL(14,2) NOT NULL DEFAULT 0.00,
   requires_stock            TINYINT(1) NOT NULL DEFAULT 1,
@@ -252,7 +254,8 @@ CREATE TABLE item_request_lines (
   UNIQUE (request_id, line_number),
   CHECK (quantity > 0),
   CHECK (issued_quantity >= 0),
-  CHECK (issued_quantity <= quantity),
+  CHECK (cancelled_quantity >= 0),
+  CHECK (issued_quantity + cancelled_quantity <= quantity),
   CHECK (unit_cost >= 0),
   CHECK (estimated_cost >= 0),
   FOREIGN KEY (request_id) REFERENCES item_requests (id) ON DELETE CASCADE,
@@ -283,12 +286,14 @@ CREATE TABLE request_fulfillments (
   id              BIGINT AUTO_INCREMENT PRIMARY KEY,
   request_id      VARCHAR(64) NOT NULL,
   line_id         VARCHAR(64) NULL,
+  giv_id          VARCHAR(64) NULL COMMENT 'Goods issue voucher produced for this delivery',
   reference       VARCHAR(32) NOT NULL UNIQUE,
   location_id     VARCHAR(64) NOT NULL,
   quantity_issued INT NOT NULL,
   issued_by       VARCHAR(64) NOT NULL,
   issued_at       DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   note            VARCHAR(1000) NOT NULL DEFAULT '',
+  acknowledgement_reference VARCHAR(255) NULL COMMENT 'Signed acknowledgement form reference or upload path',
   CHECK (quantity_issued > 0),
   FOREIGN KEY (request_id) REFERENCES item_requests (id),
   FOREIGN KEY (line_id) REFERENCES item_request_lines (id),
@@ -298,6 +303,88 @@ CREATE TABLE request_fulfillments (
 
 CREATE INDEX request_fulfillments_request_idx ON request_fulfillments (request_id, issued_at);
 CREATE INDEX request_fulfillments_line_idx ON request_fulfillments (line_id);
+
+-- In-app notifications for low stock, outstanding balances, unlisted receipts and approvals.
+CREATE TABLE notifications (
+  id           VARCHAR(64) PRIMARY KEY,
+  user_id      VARCHAR(64) NOT NULL,
+  type         VARCHAR(64) NOT NULL,
+  title        VARCHAR(180) NOT NULL,
+  body         VARCHAR(1000) NOT NULL,
+  entity_type  VARCHAR(64) NULL,
+  entity_id    VARCHAR(64) NULL,
+  read_at      DATETIME(3) NULL,
+  created_at   DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  FOREIGN KEY (user_id) REFERENCES users (id)
+) ENGINE=InnoDB;
+
+CREATE INDEX notifications_user_idx ON notifications (user_id, read_at, created_at DESC);
+CREATE INDEX notifications_entity_idx ON notifications (entity_type, entity_id);
+
+-- Stock adjustments and write-offs. Every decrease or increase is posted to the
+-- append-only stock ledger only after the required approval (3.6).
+CREATE TABLE stock_adjustments (
+  id                 VARCHAR(64) PRIMARY KEY,
+  reference          VARCHAR(32) NOT NULL UNIQUE,
+  item_id            VARCHAR(64) NOT NULL,
+  location_id        VARCHAR(64) NOT NULL,
+  direction          ENUM('increase', 'decrease') NOT NULL,
+  reason             ENUM('damage', 'loss', 'expiry', 'counting_error', 'other') NOT NULL,
+  quantity           INT NOT NULL,
+  explanation        TEXT NOT NULL,
+  evidence_reference VARCHAR(255) NULL COMMENT 'Evidence document reference or upload path',
+  status             ENUM('pending', 'approved', 'rejected') NOT NULL DEFAULT 'pending',
+  requested_by       VARCHAR(64) NOT NULL,
+  requested_at       DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  decided_by         VARCHAR(64) NULL,
+  decided_at         DATETIME(3) NULL,
+  decision_comments  VARCHAR(1000) NOT NULL DEFAULT '',
+  transaction_reference VARCHAR(32) NULL COMMENT 'Ledger reference once posted',
+  created_at         DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  updated_at         DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  CHECK (quantity > 0),
+  FOREIGN KEY (item_id) REFERENCES items (id),
+  FOREIGN KEY (location_id) REFERENCES locations (id),
+  FOREIGN KEY (requested_by) REFERENCES users (id),
+  FOREIGN KEY (decided_by) REFERENCES users (id)
+) ENGINE=InnoDB;
+
+CREATE INDEX stock_adjustments_status_idx ON stock_adjustments (status, requested_at DESC);
+CREATE INDEX stock_adjustments_location_idx ON stock_adjustments (location_id, requested_at DESC);
+CREATE INDEX stock_adjustments_item_idx ON stock_adjustments (item_id, requested_at DESC);
+
+-- Item returns (3.7). Serviceable returns are posted back to stock; damaged or
+-- unserviceable returns stay under inspection and are not available for issue.
+CREATE TABLE item_returns (
+  id                  VARCHAR(64) PRIMARY KEY,
+  reference           VARCHAR(32) NOT NULL UNIQUE,
+  request_id          VARCHAR(64) NULL,
+  item_id             VARCHAR(64) NOT NULL,
+  location_id         VARCHAR(64) NOT NULL,
+  quantity            INT NOT NULL,
+  reason              ENUM('unused', 'damaged', 'resignation', 'department_transfer', 'other') NOT NULL,
+  item_condition      ENUM('serviceable', 'damaged', 'unserviceable') NOT NULL,
+  outcome             ENUM('restock', 'inspection', 'repair', 'disposal') NOT NULL,
+  status              ENUM('restocked', 'under_inspection', 'sent_for_repair', 'proposed_disposal') NOT NULL,
+  returning_user_id   VARCHAR(64) NULL,
+  returning_name      VARCHAR(120) NOT NULL,
+  received_by         VARCHAR(64) NOT NULL,
+  evidence_reference  VARCHAR(255) NULL COMMENT 'Signed return acknowledgement reference or upload path',
+  inspection_notes    VARCHAR(1000) NULL,
+  returned_at         DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  transaction_reference VARCHAR(32) NULL COMMENT 'Ledger reference when returned to stock',
+  created_at          DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  CHECK (quantity > 0),
+  FOREIGN KEY (request_id) REFERENCES item_requests (id),
+  FOREIGN KEY (item_id) REFERENCES items (id),
+  FOREIGN KEY (location_id) REFERENCES locations (id),
+  FOREIGN KEY (returning_user_id) REFERENCES users (id),
+  FOREIGN KEY (received_by) REFERENCES users (id)
+) ENGINE=InnoDB;
+
+CREATE INDEX item_returns_status_idx ON item_returns (status, returned_at DESC);
+CREATE INDEX item_returns_location_idx ON item_returns (location_id, returned_at DESC);
+CREATE INDEX item_returns_item_idx ON item_returns (item_id, returned_at DESC);
 
 -- Goods Issue Voucher (ወጪ ደረሰኝ)
 CREATE TABLE goods_issue_vouchers (
@@ -311,6 +398,7 @@ CREATE TABLE goods_issue_vouchers (
   issued_to_name   VARCHAR(120) NULL COMMENT 'Name if not a system user',
   issued_by        VARCHAR(64) NOT NULL,
   purpose          VARCHAR(500) NULL,
+  acknowledgement_reference VARCHAR(255) NULL COMMENT 'Signed acknowledgement form reference or upload path',
   created_at       DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   FOREIGN KEY (request_id) REFERENCES item_requests (id),
   FOREIGN KEY (location_id) REFERENCES locations (id),
@@ -335,6 +423,12 @@ CREATE TABLE giv_items (
 ) ENGINE=InnoDB;
 
 CREATE INDEX giv_items_giv_idx ON giv_items (giv_id);
+
+-- Fulfillments are append-only; the acknowledgement itself is recorded on the GIV
+-- that was produced for the delivery and read through this link.
+ALTER TABLE request_fulfillments
+  ADD CONSTRAINT request_fulfillments_giv_fk
+  FOREIGN KEY (giv_id) REFERENCES goods_issue_vouchers (id);
 
 -- Individual serial numbers for tracked fixed assets.
 CREATE TABLE item_serial_numbers (
@@ -368,7 +462,7 @@ CREATE INDEX serial_numbers_user_idx ON item_serial_numbers (current_user_id);
 CREATE TABLE stock_transactions (
   id                 BIGINT AUTO_INCREMENT PRIMARY KEY,
   reference          VARCHAR(32) NOT NULL UNIQUE,
-  transaction_type   ENUM('REQUEST_ISSUE', 'RECEIPT', 'TRANSFER_IN', 'TRANSFER_OUT', 'ADJUSTMENT', 'STOCKTAKE') NOT NULL,
+  transaction_type   ENUM('REQUEST_ISSUE', 'RECEIPT', 'RETURN', 'TRANSFER_IN', 'TRANSFER_OUT', 'ADJUSTMENT', 'STOCKTAKE') NOT NULL,
   direction          ENUM('in', 'out') NOT NULL,
   item_id            VARCHAR(64) NOT NULL,
   location_id        VARCHAR(64) NOT NULL,

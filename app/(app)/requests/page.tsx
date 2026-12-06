@@ -24,6 +24,7 @@ import {
 } from '@/lib/server/queries'
 import { matchesQuery, paginate, param, type SearchParams } from '@/lib/list-params'
 import { canApproveAtLevel } from '@/lib/approvals'
+import { listUnlistedTargets } from '@/lib/server/queries-grv'
 import { formatCurrency, formatDateTime, formatNumber } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { REQUEST_STATUS_LABELS, REQUEST_URGENCY_LABELS, type ItemRequest } from '@/lib/types'
@@ -39,6 +40,7 @@ export default async function RequestsPage({ searchParams }: { searchParams: Sea
   const canCreate = can(ctx, 'requests.create')
   const canApprove = can(ctx, 'requests.approve')
   const canFulfill = can(ctx, 'requests.fulfill')
+  const canReceiveUnlisted = can(ctx, 'grv.manage')
   const canSeeAll = can(ctx, 'scope.all_branches') || can(ctx, 'scope.own_locations') || canApprove || canFulfill
 
   const requestedView = param(sp, 'view')
@@ -54,7 +56,7 @@ export default async function RequestsPage({ searchParams }: { searchParams: Sea
   const [rows, items, locations, departments] = await Promise.all([
     listItemRequests(ctx, view),
     canCreate ? requestableItems(ctx) : Promise.resolve([]),
-    canCreate ? scopedLocations(ctx) : Promise.resolve([]),
+    canCreate || canReceiveUnlisted ? scopedLocations(ctx) : Promise.resolve([]),
     canCreate ? departmentOptions(ctx) : Promise.resolve([]),
   ])
 
@@ -77,6 +79,7 @@ export default async function RequestsPage({ searchParams }: { searchParams: Sea
       fulfillments: await requestFulfillments(request.id),
       stockTransactions: await stockTransactionsForRequest(request.id),
       issuableStock: canFulfill ? await issuableStock(ctx, request) : [],
+      unlistedTargets: canReceiveUnlisted ? await listUnlistedTargets(request.id) : [],
     })),
   )
 
@@ -229,6 +232,14 @@ export default async function RequestsPage({ searchParams }: { searchParams: Sea
                       fulfillments={details[index].fulfillments}
                       stockTransactions={details[index].stockTransactions}
                       issuableStock={details[index].issuableStock}
+                      unlistedTargets={details[index].unlistedTargets}
+                      receivingLocations={
+                        canReceiveUnlisted
+                          ? locations
+                              .filter((location) => location.status === 'active')
+                              .map((location) => ({ id: location.id, name: location.name }))
+                          : []
+                      }
                       approvableLevel={approvableLevel(request)}
                       canCancel={
                         canCreate &&
@@ -236,6 +247,12 @@ export default async function RequestsPage({ searchParams }: { searchParams: Sea
                         (request.status === 'pending_first' || request.status === 'pending_second')
                       }
                       canFulfill={canFulfill}
+                      canCancelOutstanding={
+                        canFulfill ||
+                        ctx.user.roleId === 'department_head' ||
+                        ctx.user.roleId === 'branch_manager'
+                      }
+                      canReceiveUnlisted={canReceiveUnlisted}
                     />
                   </TableCell>
                 </TableRow>

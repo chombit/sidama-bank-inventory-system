@@ -18,7 +18,7 @@ INSERT INTO roles (id, name, description, permissions) VALUES
 ('employee', 'Department Employee', 'Browses the item catalogue and raises item requests for their department.',
   JSON_ARRAY('dashboard.view','items.view','requests.view','requests.create','notifications.view')),
 ('approving_authority', 'Approving Authority', 'Provides final approval for fixed assets and high-value requests. Cannot approve a request they raised.',
-  JSON_ARRAY('dashboard.view','branches.view','departments.view','locations.view','items.view','stock.view','requests.view','requests.approve','purchases.view','grv.view','assets.view','reports.view','reports.export','notifications.view','delegations.manage','scope.all_branches')),
+  JSON_ARRAY('dashboard.view','branches.view','departments.view','locations.view','items.view','stock.view','requests.view','requests.approve','purchases.view','grv.view','assets.view','adjustments.view','adjustments.approve','returns.view','reports.view','reports.export','notifications.view','delegations.manage','scope.all_branches')),
 ('hr_officer', 'HR Officer', 'Confirms employee return of assets and stock, and processes department and exit clearance cases.',
   JSON_ARRAY('dashboard.view','departments.view','users.view','items.view','stock.view','requests.view','assets.view','clearance.view','clearance.manage','reports.view','reports.export','notifications.view','scope.all_branches')),
 ('internal_auditor', 'Internal Auditor', 'Read-only access to all records, transactions, reports and the audit trail.',
@@ -77,21 +77,21 @@ INSERT INTO locations (id, name, type, branch_id, custodian_user_id) VALUES
 ('lc_yrg_st', 'Yirgalem Branch Store', 'store', 'br_yrg', NULL),
 ('lc_alw_st', 'Aleta Wondo Branch Store', 'store', 'br_alw', NULL);
 
-INSERT INTO items (id, item_code, name, description, category, unit_of_measurement, item_type, unit_cost, minimum_stock_level, maximum_stock_level, reorder_point, status) VALUES
-('it_01', 'STN-0001', 'A4 Copy Paper 80gsm', '500 sheets per ream', 'Stationery', 'Ream', 'consumable', 350.00, 50, 500, 100, 'active'),
-('it_02', 'STN-0002', 'Ballpoint Pen, Blue', '50 pens per box', 'Stationery', 'Box', 'consumable', 90.00, 20, 200, 40, 'active'),
-('it_03', 'PRN-0001', 'Toner Cartridge HP 26A', '', 'Printer Supplies', 'Piece', 'consumable', 4200.00, 5, 40, 10, 'active'),
-('it_04', 'BKE-0001', 'Cash Counting Machine', '', 'Banking Equipment', 'Unit', 'fixed_asset', 18500.00, 0, 10, 1, 'active'),
-('it_05', 'ITE-0001', 'Desktop Computer Dell OptiPlex', '', 'IT Equipment', 'Unit', 'fixed_asset', 95000.00, 2, 30, 5, 'active'),
-('it_06', 'ITE-0002', 'Laptop Lenovo ThinkPad', '', 'IT Equipment', 'Unit', 'fixed_asset', 145000.00, 2, 20, 4, 'active'),
-('it_07', 'FUR-0001', 'Ergonomic Office Chair', '', 'Furniture', 'Piece', 'fixed_asset', 8500.00, 2, 40, 5, 'active'),
-('it_08', 'FUR-0002', 'Filing Cabinet, 4-Drawer', '', 'Furniture', 'Piece', 'fixed_asset', 12500.00, 1, 15, 2, 'active'),
-('it_09', 'BST-0001', 'Passbook Forms', '', 'Banking Stationery', 'Pad', 'consumable', 120.00, 30, 300, 60, 'active'),
-('it_10', 'BST-0002', 'Cheque Book Stock', '', 'Banking Stationery', 'Booklet', 'consumable', 250.00, 100, 1000, 200, 'active'),
-('it_11', 'ITE-0003', 'UPS 1500VA', '', 'IT Equipment', 'Unit', 'fixed_asset', 28000.00, 1, 15, 3, 'active'),
-('it_12', 'JAN-0001', 'Cleaning Detergent 5L', '', 'Janitorial', 'Jerrycan', 'consumable', 650.00, 5, 50, 10, 'active'),
-('it_13', 'CSH-0001', 'Tamper-evident Seal Bags', '', 'Cash Handling', 'Pack', 'consumable', 180.00, 10, 100, 20, 'active'),
-('it_14', 'STN-0003', 'Fax Paper Roll', 'Discontinued', 'Stationery', 'Roll', 'consumable', 90.00, 0, 20, 2, 'inactive');
+INSERT INTO items (id, item_code, name, description, category, unit_of_measurement, item_type, unit_cost, minimum_stock_level, maximum_stock_level, reorder_point, status, has_serial_numbers) VALUES
+('it_01', 'STN-0001', 'A4 Copy Paper 80gsm', '500 sheets per ream', 'Stationery', 'Ream', 'consumable', 350.00, 50, 500, 100, 'active', 0),
+('it_02', 'STN-0002', 'Ballpoint Pen, Blue', '50 pens per box', 'Stationery', 'Box', 'consumable', 90.00, 20, 200, 40, 'active', 0),
+('it_03', 'PRN-0001', 'Toner Cartridge HP 26A', '', 'Printer Supplies', 'Piece', 'consumable', 4200.00, 5, 40, 10, 'active', 0),
+('it_04', 'BKE-0001', 'Cash Counting Machine', '', 'Banking Equipment', 'Unit', 'fixed_asset', 18500.00, 0, 10, 1, 'active', 1),
+('it_05', 'ITE-0001', 'Desktop Computer Dell OptiPlex', '', 'IT Equipment', 'Unit', 'fixed_asset', 95000.00, 2, 30, 5, 'active', 1),
+('it_06', 'ITE-0002', 'Laptop Lenovo ThinkPad', '', 'IT Equipment', 'Unit', 'fixed_asset', 145000.00, 2, 20, 4, 'active', 1),
+('it_07', 'FUR-0001', 'Ergonomic Office Chair', '', 'Furniture', 'Piece', 'fixed_asset', 8500.00, 2, 40, 5, 'active', 0),
+('it_08', 'FUR-0002', 'Filing Cabinet, 4-Drawer', '', 'Furniture', 'Piece', 'fixed_asset', 12500.00, 1, 15, 2, 'active', 0),
+('it_09', 'BST-0001', 'Passbook Forms', '', 'Banking Stationery', 'Pad', 'consumable', 120.00, 30, 300, 60, 'active', 0),
+('it_10', 'BST-0002', 'Cheque Book Stock', '', 'Banking Stationery', 'Booklet', 'consumable', 250.00, 100, 1000, 200, 'active', 0),
+('it_11', 'ITE-0003', 'UPS 1500VA', '', 'IT Equipment', 'Unit', 'fixed_asset', 28000.00, 1, 15, 3, 'active', 1),
+('it_12', 'JAN-0001', 'Cleaning Detergent 5L', '', 'Janitorial', 'Jerrycan', 'consumable', 650.00, 5, 50, 10, 'active', 0),
+('it_13', 'CSH-0001', 'Tamper-evident Seal Bags', '', 'Cash Handling', 'Pack', 'consumable', 180.00, 10, 100, 20, 'active', 0),
+('it_14', 'STN-0003', 'Fax Paper Roll', 'Discontinued', 'Stationery', 'Roll', 'consumable', 90.00, 0, 20, 2, 'inactive', 0);
 
 INSERT INTO stock_balances (id, item_id, location_id, on_hand_quantity, reserved_quantity) VALUES
 ('sb_01', 'it_01', 'lc_ho_wh', 320, 40),
@@ -101,7 +101,7 @@ INSERT INTO stock_balances (id, item_id, location_id, on_hand_quantity, reserved
 ('sb_05', 'it_02', 'lc_hws_st', 18, 2),
 ('sb_06', 'it_03', 'lc_ho_st', 9, 3),
 ('sb_07', 'it_04', 'lc_ho_wh', 4, 1),
-('sb_08', 'it_05', 'lc_ho_it', 12, 2),
+('sb_08', 'it_05', 'lc_ho_it', 11, 2),
 ('sb_09', 'it_06', 'lc_ho_it', 3, 0),
 ('sb_10', 'it_07', 'lc_ho_wh', 26, 0),
 ('sb_11', 'it_08', 'lc_hws_ar', 2, 0),
@@ -109,10 +109,10 @@ INSERT INTO stock_balances (id, item_id, location_id, on_hand_quantity, reserved
 ('sb_13', 'it_10', 'lc_ho_wh', 640, 120),
 ('sb_14', 'it_10', 'lc_hws_st', 150, 30),
 ('sb_15', 'it_11', 'lc_ho_it', 5, 0),
-('sb_16', 'it_12', 'lc_ho_wh', 8, 0),
+('sb_16', 'it_12', 'lc_ho_wh', 6, 0),
 ('sb_17', 'it_13', 'lc_hws_st', 35, 5),
 ('sb_18', 'it_13', 'lc_alw_st', 12, 0),
-('sb_19', 'it_03', 'lc_hws_st', 4, 0);
+('sb_19', 'it_03', 'lc_hws_st', 6, 0);
 
 -- Demonstration requests covering one-level, two-level and completed workflows.
 INSERT INTO item_requests (id, reference, requester_id, department_id, branch_id, urgency, justification, needed_by, delivery_location_id, status, required_approval_levels, total_estimated_cost, submitted_at, updated_at) VALUES
@@ -134,12 +134,21 @@ INSERT INTO request_approvals (request_id, level, approver_id, approver_role, de
 ('rq_004', 1, 'u_bm_hws', 'branch_manager', 'approved', 'Approved from branch stationery budget.', '2026-11-21T07:30:00Z'),
 ('rq_005', 1, 'u_bm_hws', 'branch_manager', 'approved', 'Approved for routine counter restock.', '2026-11-29T07:10:00Z');
 
--- Demonstration fulfillment: rq_004 has been fully issued from the branch store.
-INSERT INTO request_fulfillments (request_id, line_id, reference, location_id, quantity_issued, issued_by, issued_at, note) VALUES
-('rq_004', 'irl_rq_004_1', 'FUL-2026-0001', 'lc_hws_st', 5, 'u_store_hws', '2026-11-22T08:15:00Z', 'Handed to requester at the branch store.');
+-- Goods issue vouchers: one acknowledged against a request, one direct issue.
+INSERT INTO goods_issue_vouchers (id, giv_number, request_id, issue_date, location_id, department_id, issued_to_user, issued_by, purpose, acknowledgement_reference, created_at) VALUES
+('giv_001', 'GIV-2026-0001', 'rq_004', '2026-11-22', 'lc_hws_st', 'dp_hws_cs', 'u_emp', 'u_store_hws', 'Issued against REQ-2026-0004 — Toner Cartridge HP 26A.', 'ACK-2026-0001', '2026-11-22T08:15:00Z'),
+('giv_002', 'GIV-2026-0002', NULL, '2026-11-18', 'lc_ho_it', 'dp_fin', 'u_auth', 'u_store_ho', 'Workstation setup for the Approving Authority office.', NULL, '2026-11-18T13:20:00Z');
 
-INSERT INTO stock_transactions (reference, transaction_type, direction, item_id, location_id, quantity, balance_after, related_request_id, performed_by, performed_at, note) VALUES
-('STX-2026-0001', 'REQUEST_ISSUE', 'out', 'it_03', 'lc_hws_st', 5, 4, 'rq_004', 'u_store_hws', '2026-11-22T08:15:00Z', 'Issued against REQ-2026-0004.');
+INSERT INTO giv_items (giv_id, item_id, quantity, serial_numbers) VALUES
+('giv_001', 'it_03', 5, NULL),
+('giv_002', 'it_05', 1, JSON_ARRAY('SN-DELL-1004'));
+
+-- Demonstration fulfillment: rq_004 has been fully issued from the branch store.
+INSERT INTO request_fulfillments (request_id, line_id, giv_id, reference, location_id, quantity_issued, issued_by, issued_at, note, acknowledgement_reference) VALUES
+('rq_004', 'irl_rq_004_1', 'giv_001', 'FUL-2026-0001', 'lc_hws_st', 5, 'u_store_hws', '2026-11-22T08:15:00Z', 'Handed to requester at the branch store.', 'ACK-2026-0001');
+
+INSERT INTO stock_transactions (reference, transaction_type, direction, item_id, location_id, quantity, balance_after, related_request_id, giv_id, performed_by, performed_at, note) VALUES
+('STX-2026-0001', 'REQUEST_ISSUE', 'out', 'it_03', 'lc_hws_st', 5, 4, 'rq_004', 'giv_001', 'u_store_hws', '2026-11-22T08:15:00Z', 'Issued against REQ-2026-0004.');
 
 
 -- Sample Suppliers
@@ -149,3 +158,65 @@ INSERT INTO suppliers (id, name, tin_number, contact_person, phone, email, addre
 ('sup_003', 'Tech Solutions Ethiopia', 'TIN003456789', 'Meron Haile', '+251-91-345-6789', 'sales@techsol.et', 'Hawassa, Piazza', 'active'),
 ('sup_004', 'General Trading Company', 'TIN004567890', 'Dawit Kebede', '+251-91-456-7890', 'contact@gtc.et', 'Dire Dawa, Industrial Zone', 'active'),
 ('sup_005', 'Sidama Furniture & Fixtures', 'TIN005678901', 'Almaz Tesfaye', '+251-46-220-1234', 'info@sidamafurniture.com', 'Hawassa, Haile Selassie Street', 'active');
+
+-- ---------------------------------------------------------------------------
+-- Consumables, receiving and issuing demonstration data (Planning 3.1–3.7)
+-- ---------------------------------------------------------------------------
+
+-- Purchase invoice and goods receipts for stationery and IT equipment.
+INSERT INTO purchase_receipts (id, receipt_number, supplier_id, purchase_date, total_before_vat, vat_amount, total_with_vat, payment_status, notes, created_by, created_at, updated_at) VALUES
+('pr_001', 'PR-2026-0001', 'sup_002', '2026-11-10', 35000.00, 5250.00, 40250.00, 'paid', 'Q4 stationery replenishment.', 'u_asset', '2026-11-10T08:00:00Z', '2026-11-10T08:00:00Z');
+
+INSERT INTO purchase_receipt_items (receipt_id, item_id, quantity, unit_price, line_total_before_vat, vat_amount, line_total_with_vat, serial_numbers) VALUES
+('pr_001', 'it_01', 100, 350.00, 35000.00, 5250.00, 40250.00, NULL);
+
+INSERT INTO goods_receiving_vouchers (id, grv_number, receipt_id, received_date, location_id, received_by, inspected_by, inspection_notes, status, created_at, updated_at) VALUES
+('grv_001', 'GRV-2026-0001', 'pr_001', '2026-11-12', 'lc_ho_wh', 'u_store_ho', 'u_asset', '100 reams received in sealed cartons and inspected.', 'accepted', '2026-11-12T09:30:00Z', '2026-11-12T10:00:00Z'),
+('grv_002', 'GRV-2026-0002', NULL, '2026-11-30', 'lc_hws_st', 'u_store_hws', NULL, 'Six toner cartridges delivered against procurement reference PR-2026-0009; awaiting inspection.', 'pending', '2026-11-30T07:45:00Z', '2026-11-30T07:45:00Z'),
+('grv_003', 'GRV-2026-0003', NULL, '2026-10-15', 'lc_ho_it', 'u_store_ho', 'u_asset', 'IT equipment checked against the asset register on delivery.', 'accepted', '2026-10-15T11:00:00Z', '2026-10-15T11:30:00Z');
+
+INSERT INTO grv_items (grv_id, item_id, quantity, serial_numbers, condition_notes) VALUES
+('grv_001', 'it_01', 100, NULL, 'Sealed cartons, no damage.'),
+('grv_002', 'it_03', 6, NULL, 'Pending physical inspection.'),
+('grv_003', 'it_05', 4, JSON_ARRAY('SN-DELL-1001','SN-DELL-1002','SN-DELL-1003','SN-DELL-1004'), 'Desktop computers with monitors and keyboards.'),
+('grv_003', 'it_06', 2, JSON_ARRAY('SN-LEN-2001','SN-LEN-2002'), 'Laptops with chargers.');
+
+INSERT INTO stock_transactions (reference, transaction_type, direction, item_id, location_id, quantity, balance_after, grv_id, performed_by, performed_at, note) VALUES
+('STX-2026-0004', 'RECEIPT', 'in', 'it_01', 'lc_ho_wh', 100, 320, 'grv_001', 'u_store_ho', '2026-11-12T10:00:00Z', 'Received on GRV-2026-0001.'),
+('STX-2026-0005', 'RECEIPT', 'in', 'it_05', 'lc_ho_it', 4, 12, 'grv_003', 'u_store_ho', '2026-10-15T11:30:00Z', 'Received on GRV-2026-0003.'),
+('STX-2026-0006', 'RECEIPT', 'in', 'it_06', 'lc_ho_it', 2, 3, 'grv_003', 'u_store_ho', '2026-10-15T11:30:00Z', 'Received on GRV-2026-0003.');
+
+-- Direct issue: the desktop on GIV-2026-0002 is written to the same ledger.
+INSERT INTO stock_transactions (reference, transaction_type, direction, item_id, location_id, quantity, balance_after, giv_id, performed_by, performed_at, note) VALUES
+('STX-2026-0007', 'REQUEST_ISSUE', 'out', 'it_05', 'lc_ho_it', 1, 11, 'giv_002', 'u_store_ho', '2026-11-18T13:20:00Z', 'Direct issue on GIV-2026-0002 to the Approving Authority office.');
+
+-- Serial numbers received on GRV-2026-0003; one desktop has been issued.
+INSERT INTO item_serial_numbers (serial_number, item_id, current_location_id, current_user_id, status, received_date, issue_date, grv_id, giv_id, notes) VALUES
+('SN-DELL-1001', 'it_05', 'lc_ho_it', NULL, 'in_stock', '2026-10-15', NULL, 'grv_003', NULL, 'Desktop with monitor, keyboard and mouse.'),
+('SN-DELL-1002', 'it_05', 'lc_ho_it', NULL, 'in_stock', '2026-10-15', NULL, 'grv_003', NULL, 'Desktop with monitor, keyboard and mouse.'),
+('SN-DELL-1003', 'it_05', 'lc_ho_it', NULL, 'in_stock', '2026-10-15', NULL, 'grv_003', NULL, 'Desktop with monitor, keyboard and mouse.'),
+('SN-DELL-1004', 'it_05', NULL, 'u_auth', 'issued', '2026-10-15', '2026-11-18', 'grv_003', 'giv_002', 'Assigned to the Approving Authority office.'),
+('SN-LEN-2001', 'it_06', 'lc_ho_it', NULL, 'in_stock', '2026-10-15', NULL, 'grv_003', NULL, 'Laptop with charger.'),
+('SN-LEN-2002', 'it_06', 'lc_ho_it', NULL, 'in_stock', '2026-10-15', NULL, 'grv_003', NULL, 'Laptop with charger.');
+
+-- Stock adjustments and write-offs (3.6). ADJ-2026-0001 is already posted.
+INSERT INTO stock_adjustments (id, reference, item_id, location_id, direction, reason, quantity, explanation, evidence_reference, status, requested_by, requested_at, decided_by, decided_at, decision_comments, transaction_reference, created_at, updated_at) VALUES
+('adj_001', 'ADJ-2026-0001', 'it_12', 'lc_ho_wh', 'decrease', 'damage', 2, 'Two jerrycans leaked in the warehouse during handling and were written off.', 'INC-2026-014', 'approved', 'u_store_ho', '2026-11-26T09:10:00Z', 'u_auth', '2026-11-27T08:30:00Z', 'Incident report reviewed and approved.', 'STX-2026-0002', '2026-11-26T09:10:00Z', '2026-11-27T08:30:00Z'),
+('adj_002', 'ADJ-2026-0002', 'it_13', 'lc_hws_st', 'decrease', 'counting_error', 1, 'Physical count found one pack fewer than the system balance on the shelf.', 'COUNT-2026-11', 'pending', 'u_store_hws', '2026-11-30T14:05:00Z', NULL, NULL, '', NULL, '2026-11-30T14:05:00Z', '2026-11-30T14:05:00Z');
+
+INSERT INTO stock_transactions (reference, transaction_type, direction, item_id, location_id, quantity, balance_after, performed_by, performed_at, note) VALUES
+('STX-2026-0002', 'ADJUSTMENT', 'out', 'it_12', 'lc_ho_wh', 2, 6, 'u_auth', '2026-11-27T08:30:00Z', 'Stock adjustment ADJ-2026-0001: damage — two leaking jerrycans.');
+
+-- Item returns (3.7): serviceable stock restocked, damaged stock under inspection.
+INSERT INTO item_returns (id, reference, request_id, item_id, location_id, quantity, reason, item_condition, outcome, status, returning_user_id, returning_name, received_by, evidence_reference, inspection_notes, returned_at, transaction_reference) VALUES
+('ret_001', 'RET-2026-0001', 'rq_004', 'it_03', 'lc_hws_st', 2, 'unused', 'serviceable', 'restock', 'restocked', 'u_emp', 'Hanna Wolde', 'u_store_hws', 'RET-FORM-2026-018', NULL, '2026-11-30T10:20:00Z', 'STX-2026-0003'),
+('ret_002', 'RET-2026-0002', NULL, 'it_02', 'lc_hws_st', 2, 'damaged', 'damaged', 'inspection', 'under_inspection', 'u_emp', 'Hanna Wolde', 'u_store_hws', 'RET-FORM-2026-019', 'Two boxes water-damaged; assess whether the pens can be salvaged.', '2026-11-29T15:40:00Z', NULL);
+
+INSERT INTO stock_transactions (reference, transaction_type, direction, item_id, location_id, quantity, balance_after, performed_by, performed_at, note) VALUES
+('STX-2026-0003', 'RETURN', 'in', 'it_03', 'lc_hws_st', 2, 6, 'u_store_hws', '2026-11-30T10:20:00Z', 'Return RET-2026-0001 received from Hanna Wolde.');
+
+-- In-app notifications for low stock, outstanding balances and approvals.
+INSERT INTO notifications (id, user_id, type, title, body, entity_type, entity_id, read_at, created_at) VALUES
+('ntf_001', 'u_store_hws', 'low_stock', 'Toner Cartridge HP 26A is below minimum stock', '4 available at Hawassa Branch Store; the minimum is 5. Raise a purchase through the procurement unit.', 'stock', 'it_03:lc_hws_st', NULL, '2026-11-22T08:16:00Z'),
+('ntf_002', 'u_emp', 'outstanding_balance', 'Outstanding balance can be supplied on REQ-2026-0005', '10 Ream(s) of A4 Copy Paper 80gsm are now available at Head Office Central Warehouse. Arrange the next delivery.', 'request', 'rq_005', NULL, '2026-11-28T12:00:00Z'),
+('ntf_003', 'u_store_hws', 'adjustment_decision', 'ADJ-2026-0002 submitted for approval', 'A count correction of 1 Pack of Tamper-evident Seal Bags is awaiting Approving Authority review.', 'stock_adjustment', 'adj_002', '2026-11-30T15:00:00Z', '2026-11-30T14:06:00Z');
