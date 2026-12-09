@@ -7,6 +7,13 @@ export type NotificationType =
   | 'unlisted_receipt'
   | 'adjustment_decision'
   | 'request_decision'
+  | 'asset_transfer'
+  | 'asset_maintenance'
+  | 'asset_loss'
+  | 'asset_disposal'
+  | 'asset_verification'
+  | 'clearance'
+  | 'delegation'
 
 export interface NotificationInput {
   type: NotificationType
@@ -151,6 +158,55 @@ export async function notifyUnlistedReceipt(
     type: 'unlisted_receipt',
     title: `Unlisted item received for ${detail.reference}`,
     body: `${detail.quantity} ${detail.unit}(s) of ${detail.itemName} were registered. Arrange delivery to the requesting department.`,
+    entityType: 'request',
+    entityId: requestId,
+  })
+}
+
+/** Tell the requester and store/asset officers that a request was approved for issue. */
+export async function notifyRequestApprovedForIssue(
+  tx: SqlRunner,
+  requestId: string,
+  detail: { reference: string; requesterId: string; branchId: string; nextStatus: 'approved' | 'pending_second' },
+) {
+  const roleSlots = STORE_ROLES.map((_, index) => `$${index + 2}`).join(', ')
+  const stores = await tx.query<{ id: string }>(
+    `SELECT id FROM users WHERE status = 'active' AND branch_id = $1 AND role_id IN (${roleSlots})`,
+    [detail.branchId, ...STORE_ROLES],
+  )
+  const title =
+    detail.nextStatus === 'approved'
+      ? `${detail.reference} approved for issue`
+      : `${detail.reference} awaiting facility/asset-store review`
+  const body =
+    detail.nextStatus === 'approved'
+      ? `${detail.reference} was approved and is ready for store/asset issue.`
+      : `${detail.reference} passed department review and is waiting for facility/asset-store approval.`
+  await notifyUsers(tx, [detail.requesterId, ...stores.map((r) => r.id)], {
+    type: 'request_decision',
+    title,
+    body,
+    entityType: 'request',
+    entityId: requestId,
+  })
+}
+
+/** Tell the requester and store/asset officers that an item was issued/acknowledged. */
+export async function notifyRequestIssued(
+  tx: SqlRunner,
+  requestId: string,
+  detail: { reference: string; requesterId: string; branchId: string; itemName: string; quantity: number; unit: string; remaining: number },
+) {
+  const roleSlots = STORE_ROLES.map((_, index) => `$${index + 2}`).join(', ')
+  const stores = await tx.query<{ id: string }>(
+    `SELECT id FROM users WHERE status = 'active' AND branch_id = $1 AND role_id IN (${roleSlots})`,
+    [detail.branchId, ...STORE_ROLES],
+  )
+  const remainingText = detail.remaining > 0 ? ` ${detail.remaining} ${detail.unit}(s) remain outstanding.` : ' The request is fully issued.'
+  await notifyUsers(tx, [detail.requesterId, ...stores.map((r) => r.id)], {
+    type: 'request_decision',
+    title: `${detail.reference} item issued`,
+    body: `${detail.quantity} ${detail.unit}(s) of ${detail.itemName} were issued for ${detail.reference}.${remainingText}`,
     entityType: 'request',
     entityId: requestId,
   })

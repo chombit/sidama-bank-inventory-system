@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 import { canApproveAtLevel, requiresSecondApproval } from '@/lib/approvals'
-import type { ActionState, ItemRequest, ItemType, RequestStatus } from '@/lib/types'
+import type { ActionState, ItemRequest, ItemType, RequestStatus, RoleId } from '@/lib/types'
 import { authorizeAction, can, canAccessBranch } from '@/lib/server/access'
 import { writeAudit } from '@/lib/server/audit'
 import {
@@ -20,7 +20,9 @@ import {
   transaction,
 } from '@/lib/server/db'
 import { createGIVForIssue } from '@/lib/server/queries-giv'
-import { notifyLowStock } from '@/lib/server/notifications'
+import { activeDelegationFor, hasActiveApprovalDelegation } from '@/lib/server/queries-delegations'
+import { notifyLowStock, notifyRequestApprovedForIssue, notifyRequestIssued } from '@/lib/server/notifications'
+import { getSession } from '@/lib/server/session'
 import { UNAUTHORIZED, fieldError, formObject, validationError } from '@/lib/server/action-utils'
 
 const requestLineSchema = z.object({
@@ -298,8 +300,18 @@ const decisionSchema = z
 class RequestError extends Error {}
 
 export async function decideRequest(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  const ctx = await authorizeAction('requests.approve', 'request')
+  const ctx = await getSession()
   if (!ctx) return UNAUTHORIZED
+  if (!can(ctx, 'requests.approve') && !(await hasActiveApprovalDelegation(ctx.user.id))) {
+    await writeAudit({
+      userId: ctx.user.id,
+      username: ctx.user.username,
+      action: 'ACCESS_DENIED',
+      entityType: 'request',
+      newValue: { permission: 'requests.approve' },
+    })
+    return UNAUTHORIZED
+  }
   const parsed = decisionSchema.safeParse(formObject(formData))
   if (!parsed.success) return validationError(parsed.error)
   const { requestId, decision, comments } = parsed.data
@@ -324,8 +336,25 @@ export async function decideRequest(_prev: ActionState, formData: FormData): Pro
 
       const level = request.status === 'pending_first' ? 1 : request.status === 'pending_second' ? 2 : 0
       if (!level) throw new RequestError('This request has already been decided or cancelled.')
+      let approverRole: RoleId = ctx.user.roleId
+      let delegatedFrom: string | null = null
       if (!canApproveAtLevel(ctx.user.roleId, level)) {
-        throw new RequestError('Your role cannot decide at this approval level.')
+        const delegation = await activeDelegationFor(tx, ctx.user.id, level as 1 | 2)
+        if (!delegation) throw new RequestError('Your role cannot decide at this approval level.')
+        if (
+          delegation.delegatorRole !== 'approving_authority' &&
+          delegation.delegatorBranchId !== request.branchId
+        ) {
+          throw new RequestError('The delegated authority does not cover this request branch.')
+        }
+        if (
+          delegation.delegatorRole === 'department_head' &&
+          delegation.delegatorDepartmentId !== request.departmentId
+        ) {
+          throw new RequestError('The delegated authority does not cover this request department.')
+        }
+        approverRole = delegation.delegatorRole
+        delegatedFrom = delegation.delegatorUserId
       }
       if (ctx.user.id === request.requesterId) {
         await writeAudit(
@@ -350,9 +379,10 @@ export async function decideRequest(_prev: ActionState, formData: FormData): Pro
             : 'pending_second'
 
       await tx.query(
-        `INSERT INTO request_approvals (request_id, level, approver_id, approver_role, decision, comments, decided_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [request.id, level, ctx.user.id, ctx.user.roleId, decision, comments, now()],
+        `INSERT INTO request_approvals
+           (request_id, level, approver_id, approver_role, delegated_from_user_id, decision, comments, decided_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [request.id, level, ctx.user.id, approverRole, delegatedFrom, decision, comments, now()],
       )
       await tx.query(`UPDATE item_requests SET status = $1, updated_at = $2 WHERE id = $3`, [
         nextStatus,
@@ -367,15 +397,23 @@ export async function decideRequest(_prev: ActionState, formData: FormData): Pro
           entityType: 'request',
           entityId: request.id,
           oldValue: { status: request.status },
-          newValue: { status: nextStatus, level, decision, comments },
+          newValue: { status: nextStatus, level, decision, comments, delegatedFrom },
         },
         tx.query,
       )
 
       if (decision === 'rejected') return `${request.reference} rejected`
+      if (nextStatus === 'approved' || nextStatus === 'pending_second') {
+        await notifyRequestApprovedForIssue(tx, request.id, {
+          reference: request.reference,
+          requesterId: request.requesterId,
+          branchId: request.branchId,
+          nextStatus,
+        })
+      }
       return nextStatus === 'approved'
-        ? `${request.reference} approved`
-        : `${request.reference} cleared for Approving Authority review`
+        ? `${request.reference} approved and store/asset officers notified`
+        : `${request.reference} cleared for Facility / Asset-Store review`
     })
 
     revalidatePath('/requests')
@@ -614,6 +652,16 @@ export async function issueRequest(_prev: ActionState, formData: FormData): Prom
         },
         tx.query,
       )
+
+      await notifyRequestIssued(tx, request.id, {
+        reference: request.reference,
+        requesterId: request.requesterId,
+        branchId: request.branchId,
+        itemName: line.itemName,
+        quantity,
+        unit: line.unitOfMeasurement,
+        remaining: Math.max(0, remaining - quantity),
+      })
 
       return fullyResolved
         ? `${request.reference} fully issued — ${giv.givNumber}`

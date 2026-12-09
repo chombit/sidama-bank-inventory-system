@@ -3,9 +3,15 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import {
+  AlertTriangle,
+  Archive,
+  ArrowLeftRight,
+  BadgeCheck,
+  BarChart3,
   Bell,
   Boxes,
   Building2,
+  ClipboardCheck,
   ClipboardList,
   FileText,
   Hash,
@@ -18,7 +24,9 @@ import {
   Receipt,
   RotateCcw,
   ScrollText,
+  Trash2,
   Truck,
+  UserCheck,
   Users,
   Wrench,
   type LucideIcon,
@@ -40,6 +48,7 @@ import type { NavGroup } from '@/lib/navigation'
 
 const ICONS: Record<string, LucideIcon> = {
   '/': LayoutDashboard,
+  '/reports': BarChart3,
   '/branches': Building2,
   '/departments': Layers,
   '/locations': MapPin,
@@ -55,6 +64,14 @@ const ICONS: Record<string, LucideIcon> = {
   '/grv': PackageOpen,
   '/giv': FileText,
   '/serials': Hash,
+  '/assets': Archive,
+  '/assets/transfers': ArrowLeftRight,
+  '/assets/maintenance': Wrench,
+  '/assets/losses': AlertTriangle,
+  '/assets/disposals': Trash2,
+  '/assets/verification': ClipboardCheck,
+  '/clearances': UserCheck,
+  '/delegations': BadgeCheck,
   '/roles': KeyRound,
   '/audit': ScrollText,
 }

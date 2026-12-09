@@ -544,3 +544,442 @@ export interface AppNotification {
   readAt: string | null
   createdAt: string
 }
+
+// Fixed assets, custody and lifecycle (Planning & Design 3.8–3.12)
+export type AssetCondition = 'new' | 'good' | 'fair' | 'poor' | 'damaged'
+export type AssetStatus =
+  | 'in_stock'
+  | 'assigned'
+  | 'transfer_pending'
+  | 'under_maintenance'
+  | 'reported_missing'
+  | 'written_off_lost'
+  | 'disposed'
+
+export interface FixedAsset {
+  id: string
+  assetCode: string
+  itemId: string | null
+  itemCode: string | null
+  grvId: string | null
+  grvNumber: string | null
+  name: string
+  description: string | null
+  category: string
+  makeModel: string | null
+  serialNumber: string | null
+  acquisitionDate: string | null
+  acquisitionCost: number
+  conditionStatus: AssetCondition
+  status: AssetStatus
+  branchId: string
+  branchName: string
+  departmentId: string | null
+  departmentName: string | null
+  locationId: string | null
+  locationName: string | null
+  custodianUserId: string | null
+  custodianName: string | null
+  notes: string | null
+  createdBy: string
+  createdByName: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface AssetEvent {
+  id: string
+  assetId: string
+  eventType: string
+  fromUserId: string | null
+  fromName: string | null
+  toUserId: string | null
+  toName: string | null
+  toEmployeeNumber: string | null
+  departmentId: string | null
+  departmentName: string | null
+  locationId: string | null
+  locationName: string | null
+  conditionStatus: AssetCondition | null
+  acknowledgementReference: string | null
+  referenceType: string | null
+  referenceId: string | null
+  details: string | null
+  performedBy: string
+  performedByName: string
+  performedAt: string
+}
+
+export type AssetTransferStatus =
+  | 'pending_receiving_approval'
+  | 'approved'
+  | 'completed'
+  | 'rejected'
+  | 'cancelled'
+
+export interface AssetTransfer {
+  id: string
+  reference: string
+  assetId: string
+  assetCode: string
+  assetName: string
+  fromUserId: string | null
+  fromName: string | null
+  fromDepartmentId: string | null
+  fromDepartmentName: string | null
+  toUserId: string
+  toName: string
+  toEmployeeNumber: string | null
+  toDepartmentId: string
+  toDepartmentName: string
+  toLocationId: string | null
+  toLocationName: string | null
+  reason: string
+  conditionBefore: AssetCondition
+  conditionOnReceipt: AssetCondition | null
+  status: AssetTransferStatus
+  initiatedBy: string
+  initiatedByName: string
+  initiatedAt: string
+  receivingApprovedBy: string | null
+  receivingApprovedByName: string | null
+  receivingApprovedAt: string | null
+  executedBy: string | null
+  executedByName: string | null
+  executedAt: string | null
+  receivedBy: string | null
+  receivedByName: string | null
+  receivedAt: string | null
+  acknowledgementReference: string | null
+  notes: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export type MaintenanceRoute = 'internal' | 'external' | 'disposal'
+export type MaintenanceStatus =
+  | 'requested'
+  | 'pending_authority'
+  | 'approved'
+  | 'in_repair'
+  | 'repaired'
+  | 'returned'
+  | 'unrepairable'
+  | 'rejected'
+
+export interface AssetMaintenance {
+  id: string
+  reference: string
+  assetId: string
+  assetCode: string
+  assetName: string
+  reportedBy: string
+  reportedByName: string
+  reportedAt: string
+  faultDescription: string
+  diagnosis: string | null
+  route: MaintenanceRoute | null
+  vendor: string | null
+  estimatedCost: number
+  repairCost: number
+  approvedBy: string | null
+  approvedByName: string | null
+  approvedAt: string | null
+  status: MaintenanceStatus
+  finalCondition: AssetCondition | null
+  scheduledFor: string | null
+  completedBy: string | null
+  completedByName: string | null
+  completedAt: string | null
+  acknowledgementReference: string | null
+  notes: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export type AssetLossStatus = 'reported' | 'investigating' | 'recovered' | 'written_off'
+export type AssetLossType = 'lost' | 'missing' | 'stolen'
+
+export interface AssetLoss {
+  id: string
+  reference: string
+  assetId: string
+  assetCode: string
+  assetName: string
+  lossType: AssetLossType
+  reportedBy: string
+  reportedByName: string
+  reportedAt: string
+  circumstances: string
+  evidenceReference: string | null
+  status: AssetLossStatus
+  investigationFindings: string | null
+  responsibleParty: string | null
+  previousStatus: string | null
+  recoveredAt: string | null
+  decidedBy: string | null
+  decidedByName: string | null
+  decidedAt: string | null
+  decisionReference: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export type DisposalMethod = 'sale' | 'donation' | 'scrap' | 'recycling' | 'other'
+export type DisposalStatus = 'pending' | 'approved' | 'rejected' | 'completed'
+
+export interface AssetDisposal {
+  id: string
+  reference: string
+  assetId: string
+  assetCode: string
+  assetName: string
+  reason: string
+  conditionNotes: string | null
+  inspectionResults: string | null
+  proposedMethod: DisposalMethod
+  method: DisposalMethod | null
+  status: DisposalStatus
+  requestedBy: string
+  requestedByName: string
+  requestedAt: string
+  decidedBy: string | null
+  decidedByName: string | null
+  decidedAt: string | null
+  decisionComments: string
+  disposedBy: string | null
+  disposedByName: string | null
+  disposedAt: string | null
+  evidenceReference: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+// Physical verification, clearance and delegation (Planning & Design 3.13–3.15)
+export type VerificationScope = 'location' | 'department' | 'category'
+export type VerificationStatus = 'draft' | 'counting' | 'reconciled' | 'locked'
+export type VerificationResult = 'pending' | 'matched' | 'variance' | 'not_found' | 'wrong_location'
+
+export interface VerificationRound {
+  id: string
+  reference: string
+  scopeType: VerificationScope
+  scopeId: string | null
+  scopeLabel: string
+  periodStart: string
+  periodEnd: string
+  status: VerificationStatus
+  createdBy: string
+  createdByName: string
+  createdAt: string
+  reconciledBy: string | null
+  reconciledByName: string | null
+  reconciledAt: string | null
+  approvedBy: string | null
+  approvedByName: string | null
+  approvedAt: string | null
+  notes: string | null
+  lineCount: number
+  varianceCount: number
+  updatedAt: string
+}
+
+export interface VerificationLine {
+  id: string
+  roundId: string
+  assetId: string | null
+  assetCode: string | null
+  assetName: string | null
+  itemId: string | null
+  itemCode: string | null
+  itemName: string | null
+  locationId: string | null
+  locationName: string | null
+  expectedQuantity: number
+  countedQuantity: number | null
+  result: VerificationResult
+  notes: string | null
+  countedBy: string | null
+  countedByName: string | null
+  countedAt: string | null
+  adjustmentId: string | null
+}
+
+export interface VerificationRoundWithLines extends VerificationRound {
+  lines: VerificationLine[]
+}
+
+export type ClearanceKind = 'exit' | 'department_transfer'
+export type ClearanceStatus = 'open' | 'items_outstanding' | 'cleared' | 'not_cleared' | 'completed'
+
+export interface Clearance {
+  id: string
+  reference: string
+  kind: ClearanceKind
+  employeeUserId: string | null
+  employeeName: string
+  employeeNumber: string | null
+  departmentId: string
+  departmentName: string
+  newDepartmentId: string | null
+  newDepartmentName: string | null
+  status: ClearanceStatus
+  initiatedBy: string
+  initiatedByName: string
+  initiatedAt: string
+  completedBy: string | null
+  completedByName: string | null
+  completedAt: string | null
+  newDepartmentApprovedBy: string | null
+  newDepartmentApprovedByName: string | null
+  newDepartmentApprovedAt: string | null
+  evidenceReference: string | null
+  notes: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ClearanceItem {
+  id: string
+  clearanceId: string
+  assetId: string | null
+  assetCode: string | null
+  assetName: string | null
+  itemId: string | null
+  itemCode: string | null
+  itemName: string | null
+  expectedQuantity: number
+  returnedQuantity: number
+  decision: 'pending' | 'retained' | 'returned'
+  status: 'outstanding' | 'returned' | 'retained'
+  returnId: string | null
+  notes: string | null
+  updatedAt: string
+}
+
+export interface ClearanceWithItems extends Clearance {
+  items: ClearanceItem[]
+}
+
+export interface Delegation {
+  id: string
+  delegatorUserId: string
+  delegatorName: string
+  delegateUserId: string
+  delegateName: string
+  startsOn: string
+  endsOn: string
+  reason: string
+  status: 'active' | 'revoked' | 'expired'
+  createdBy: string
+  createdByName: string
+  createdAt: string
+  revokedBy: string | null
+  revokedByName: string | null
+  revokedAt: string | null
+}
+
+export const ASSET_CONDITION_LABELS: Record<AssetCondition, string> = {
+  new: 'New',
+  good: 'Good',
+  fair: 'Fair',
+  poor: 'Poor',
+  damaged: 'Damaged',
+}
+
+export const ASSET_STATUS_LABELS: Record<AssetStatus, string> = {
+  in_stock: 'In store',
+  assigned: 'Assigned to custodian',
+  transfer_pending: 'Transfer pending',
+  under_maintenance: 'Under maintenance',
+  reported_missing: 'Reported missing',
+  written_off_lost: 'Written off — lost',
+  disposed: 'Disposed',
+}
+
+export const ASSET_TRANSFER_STATUS_LABELS: Record<AssetTransferStatus, string> = {
+  pending_receiving_approval: 'Awaiting receiving approval',
+  approved: 'Approved — awaiting receipt',
+  completed: 'Completed',
+  rejected: 'Rejected',
+  cancelled: 'Cancelled',
+}
+
+export const MAINTENANCE_ROUTE_LABELS: Record<MaintenanceRoute, string> = {
+  internal: 'Internal repair',
+  external: 'External vendor',
+  disposal: 'Recommend disposal',
+}
+
+export const MAINTENANCE_STATUS_LABELS: Record<MaintenanceStatus, string> = {
+  requested: 'Requested',
+  pending_authority: 'Awaiting Approving Authority',
+  approved: 'Approved',
+  in_repair: 'In repair',
+  repaired: 'Repaired',
+  returned: 'Returned to custodian',
+  unrepairable: 'Unrepairable',
+  rejected: 'Rejected',
+}
+
+export const ASSET_LOSS_TYPE_LABELS: Record<AssetLossType, string> = {
+  lost: 'Lost',
+  missing: 'Missing',
+  stolen: 'Stolen',
+}
+
+export const ASSET_LOSS_STATUS_LABELS: Record<AssetLossStatus, string> = {
+  reported: 'Reported',
+  investigating: 'Under investigation',
+  recovered: 'Recovered',
+  written_off: 'Written off',
+}
+
+export const DISPOSAL_METHOD_LABELS: Record<DisposalMethod, string> = {
+  sale: 'Sale',
+  donation: 'Donation',
+  scrap: 'Scrap',
+  recycling: 'Recycling',
+  other: 'Other',
+}
+
+export const DISPOSAL_STATUS_LABELS: Record<DisposalStatus, string> = {
+  pending: 'Awaiting approval',
+  approved: 'Approved — awaiting disposal',
+  rejected: 'Rejected',
+  completed: 'Disposed',
+}
+
+export const VERIFICATION_SCOPE_LABELS: Record<VerificationScope, string> = {
+  location: 'Location',
+  department: 'Department',
+  category: 'Category',
+}
+
+export const VERIFICATION_STATUS_LABELS: Record<VerificationStatus, string> = {
+  draft: 'Draft',
+  counting: 'Counting',
+  reconciled: 'Reconciled',
+  locked: 'Locked',
+}
+
+export const VERIFICATION_RESULT_LABELS: Record<VerificationResult, string> = {
+  pending: 'Not counted',
+  matched: 'Found',
+  variance: 'Quantity variance',
+  not_found: 'Not found',
+  wrong_location: 'Found elsewhere',
+}
+
+export const CLEARANCE_KIND_LABELS: Record<ClearanceKind, string> = {
+  exit: 'Exit clearance',
+  department_transfer: 'Department transfer',
+}
+
+export const CLEARANCE_STATUS_LABELS: Record<ClearanceStatus, string> = {
+  open: 'Open',
+  items_outstanding: 'Items outstanding',
+  cleared: 'Cleared',
+  not_cleared: 'Not cleared',
+  completed: 'Completed',
+}

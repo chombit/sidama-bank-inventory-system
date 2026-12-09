@@ -16,6 +16,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'Overview',
     items: [
       { href: '/', label: 'Dashboard', permission: 'dashboard.view' },
+      { href: '/reports', label: 'Reports', permission: 'reports.view' },
       { href: '/notifications', label: 'Notifications', permission: 'notifications.view' },
     ],
   },
@@ -49,8 +50,21 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    label: 'Assets',
+    items: [
+      { href: '/assets', label: 'Asset register', permission: 'assets.view' },
+      { href: '/assets/transfers', label: 'Asset transfers', permission: 'assets.view' },
+      { href: '/assets/maintenance', label: 'Maintenance', permission: 'assets.view' },
+      { href: '/assets/losses', label: 'Lost & missing', permission: 'assets.view' },
+      { href: '/assets/disposals', label: 'Disposals', permission: 'assets.view' },
+      { href: '/assets/verification', label: 'Physical verification', permission: 'assets.view' },
+    ],
+  },
+  {
     label: 'Governance',
     items: [
+      { href: '/clearances', label: 'Employee clearance', permission: 'clearance.view' },
+      { href: '/delegations', label: 'Approval delegations', permission: 'delegations.manage' },
       { href: '/roles', label: 'Roles & permissions', permission: 'roles.view' },
       { href: '/audit', label: 'Audit trail', permission: 'audit.view' },
     ],

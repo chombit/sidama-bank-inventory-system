@@ -29,6 +29,8 @@ function poolOptions() {
     charset: 'utf8mb4',
     // Keep DATETIME values in UTC so toISOString() produces the timestamps the UI expects.
     timezone: 'Z' as const,
+    // Local MySQL 8+ commonly uses caching_sha2_password; allow public key retrieval for non-TLS dev connections.
+    allowPublicKeyRetrieval: true,
   }
 }
 
@@ -38,8 +40,10 @@ export const getPool = () => {
   if (!globalForDb.__sidamaPool) {
     const created = createPool(poolOptions())
     // Keep server-side NOW()/CURRENT_TIMESTAMP values in UTC to match the JS clock.
+    // The promise pool emits the underlying callback-style connection here, so use
+    // the callback form rather than treating the query result as a promise.
     created.on('connection', (connection) => {
-      void connection.query("SET time_zone = '+00:00'").catch(() => undefined)
+      connection.query("SET time_zone = '+00:00'", () => undefined)
     })
     globalForDb.__sidamaPool = created
   }
@@ -94,7 +98,11 @@ function normaliseRow(row: RowDataPacket): Record<string, unknown> {
         key === 'estimatedCost' ||
         key === 'totalEstimatedCost' ||
         key === 'issuedQuantity' ||
-        key === 'available') &&
+        key === 'available' ||
+        key === 'acquisitionCost' ||
+        key === 'repairCost' ||
+        key === 'expectedQuantity' ||
+        key === 'countedQuantity') &&
       typeof value === 'string'
     ) {
       // mysql2 returns DECIMAL columns (including SUM results) as strings to preserve precision.
@@ -132,6 +140,7 @@ export async function transaction<T>(work: (tx: SqlRunner) => Promise<T>): Promi
     async query<Row>(text: string, params: unknown[] = []) {
       const { statement, values } = toMysql(text, params)
       const [rows] = (await connection.query(statement, values)) as unknown as [RowDataPacket[], unknown]
+      if (!Array.isArray(rows)) return [] as Row[]
       return rows.map(normaliseRow) as Row[]
     },
     async queryOne<Row>(text: string, params: unknown[] = []) {

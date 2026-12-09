@@ -88,7 +88,7 @@ function Fields({
         label="Custodian"
         htmlFor="custodianUserId"
         error={state.fieldErrors?.custodianUserId}
-        hint="Only active storekeepers, facility officers and branch managers in this branch."
+        hint="Only active store/asset management officers and branch managers in this branch."
       >
         <NativeSelect
           key={branchId}

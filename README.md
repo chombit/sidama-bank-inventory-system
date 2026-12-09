@@ -39,7 +39,8 @@ Internal Inventory & Asset Management System built with Next.js 16, React 19, Ta
    ```
 
    `db/schema.sql` is the complete fresh-install baseline: identity, organisation, items,
-   suppliers, purchasing, GRV/GIV, serials, stock, multi-line requests and audit.
+   suppliers, purchasing, GRV/GIV, serials, stock, multi-line requests, fixed-asset lifecycle,
+   physical verification, clearance, approval delegations and audit.
 
    Upgrading a database created before this baseline? Apply the migrations in order:
 
@@ -49,11 +50,14 @@ Internal Inventory & Asset Management System built with Next.js 16, React 19, Ta
    mysql -u sidama -p sidama_iam < db/migration-request-lines.sql
    mysql -u sidama -p sidama_iam < db/migration-role-model.sql
    mysql -u sidama -p sidama_iam < db/migration-consumables-workflows.sql
+   mysql -u sidama -p sidama_iam < db/migration-assets-lifecycle.sql
    ```
 
    `db/migration-add-ethiopian-fields.sql` must run before `db/migration-request-lines.sql`.
    `db/migration-role-model.sql` must be applied before `db/migration-consumables-workflows.sql`;
    together they enforce the separation-of-duties rules and add the consumables workflow tables.
+   `db/migration-assets-lifecycle.sql` adds the fixed-asset, verification, clearance and delegation
+   tables plus the `request_approvals.delegated_from_user_id` column used by delegation-aware approvals.
 
 5. Start the app:
 
@@ -157,3 +161,72 @@ Serial numbers received on a GRV and issued on a GIV are tracked per item at **P
 with current location, custodian, status and the linked receipt/issue documents.
 
 Stock issues, receipts, returns and adjustments share the same append-only `stock_transactions` ledger.
+
+## Fixed assets and custody
+
+- Every fixed asset gets a generated `AST-YYYY-NNNNN` Asset ID that is never reused, even after disposal.
+  The register records the catalogue item, GRV, make/model, serial number, acquisition date and cost,
+  condition, branch, department, location and custodian.
+- Registering or assigning an asset, and every later custody change, appends to the append-only
+  `asset_events` history. The asset record itself holds only the current state.
+- Custody transfers move the asset to `transfer_pending` when raised. The receiving Department Head (or an
+  Asset Management Officer) approves; the transfer only completes when the receiving user records the
+  condition on receipt and the signed acknowledgement reference. Rejection restores the previous custody.
+  Cross-branch transfers are blocked in Release 1.
+- Maintenance faults are reported from the asset record. Repairs estimated above
+  `MAINTENANCE_APPROVAL_THRESHOLD` (default ETB 10,000, environment-configurable) wait in
+  `pending_authority` for the Approving Authority; smaller repairs proceed directly. Marking an item
+  unrepairable starts a disposal request automatically.
+- A reported loss immediately blocks the asset from transfer, repair and disposal, and opens an
+  investigation with findings and responsible party. The Approving Authority either records recovery or
+  writes the asset off with a policy decision reference. Recovered assets return to their previous status.
+- Disposals need Approving Authority approval, and the requester cannot approve their own request.
+  Completion retires the Asset ID as `disposed` with the supporting document reference.
+
+## Physical verification
+
+- A verification round counts fixed assets and consumable stock by location, department or category for a
+  stated period. Rounds move from `counting` to `reconciled`, then are approved and locked by the Approving
+  Authority; a locked round cannot be changed.
+- Each line records the expected quantity, counted quantity, result (`matched`, `variance`, `not_found` or
+  `wrong_location`) and who counted it. Missing assets follow the loss workflow; consumable quantity
+  differences follow the adjustment workflow.
+
+## Clearance and department transfer
+
+- Exit and department-transfer clearance cases list every asset in the employee’s custody. Assets are
+  recorded as returned to store or retained, with the signed form reference and notes.
+- An exit case with outstanding items closes as `not_cleared`. In a department transfer, retained assets
+  need approval from the new Department Head before the transfer completes and the assets move department.
+- HR Officers and Asset Management Officers process clearance cases.
+
+## Approval delegations
+
+- Delegations are time-limited (start and end date), require a written reason and are set up only by the
+  System Administrator. A delegation can be revoked early, and expired delegations remain visible.
+- An active delegate can decide requests and asset approvals within the delegator’s branch/department
+  coverage. Each approval records `delegated_from_user_id`, and the delegation is written to the audit trail.
+- The System Administrator still cannot approve or execute business transactions; delegating authority does
+  not grant configuration rights.
+
+## Reports and dashboards
+
+- **Reports** (`/reports`) covers every report in the inventory plan (FR-RPT-001 to 019): stock balance
+  by item/location and by branch, receipts, issues and outstanding balances, request status and aging,
+  low stock, consumption, custody, department inventory, transfers, asset lifecycle and movement history,
+  maintenance, damaged/missing/disposed assets, verification discrepancies, outstanding clearances,
+  audit activity and the pending-actions dashboard.
+- Each report honours the same branch, department and location scope as the rest of the application.
+  Filters and date ranges are applied in SQL, and every report can be exported to CSV by users holding
+  `reports.export`.
+- The **Dashboard** shows the current stock alerts, the user's pending actions ("waiting on you"), asset
+  counts and recent audit activity. `/reports/my-tasks` lists every approval, issue, transfer, repair,
+  disposal, verification and clearance waiting on the signed-in user, ordered by age.
+
+## Seeded demonstration data
+
+`db/seed.sql` includes demo assets (assigned, in store, under maintenance, missing and disposed), a pending
+and an approved transfer, an above-threshold repair, an open loss investigation, a pending and a completed
+disposal, a counting and a locked verification round, exit and department-transfer clearances, and active and
+revoked delegations. Sign in as `asset.officer`, `approving.authority`, `hr.officer` or `admin` to explore
+each workflow.

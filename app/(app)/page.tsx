@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { AlertTriangle, Boxes, ClipboardCheck, MapPin, PackageSearch, Truck, Users } from 'lucide-react'
+import { AlertTriangle, Boxes, ClipboardCheck, ListChecks, MapPin, PackageSearch, Truck, Users } from 'lucide-react'
 import { PageHeader } from '@/components/data/page-header'
 import { DataCard } from '@/components/data/data-card'
 import { StockLevelBadge } from '@/components/data/stock-level-badge'
@@ -17,25 +17,37 @@ import {
   recentAuditLogs,
 } from '@/lib/server/queries'
 import { formatNumber, formatRelative } from '@/lib/format'
+import { listAssets } from '@/lib/server/queries-assets'
+import { myTasks } from '@/lib/server/queries-reports'
 
 export const metadata: Metadata = { title: 'Dashboard' }
 
 export default async function DashboardPage() {
   const ctx = await requirePermission('dashboard.view', 'dashboard')
   const showStock = can(ctx, 'stock.view')
-  const [stock, locations, allItems, users, recent, pendingRequests, pendingFulfillments] = await Promise.all([
-    showStock ? listStock(ctx) : [],
-    can(ctx, 'locations.view') ? listLocations(ctx) : [],
-    can(ctx, 'items.view') ? listItems(ctx) : [],
-    can(ctx, 'users.view') ? listUsers(ctx) : [],
-    can(ctx, 'audit.view') ? recentAuditLogs(6) : [],
-    can(ctx, 'requests.approve') ? pendingReviewCount(ctx) : Promise.resolve(0),
-    can(ctx, 'requests.fulfill') ? pendingFulfillmentCount(ctx) : Promise.resolve(0),
-  ])
+  const [stock, locations, allItems, users, recent, pendingRequests, pendingFulfillments, tasks, assets] =
+    await Promise.all([
+      showStock ? listStock(ctx) : [],
+      can(ctx, 'locations.view') ? listLocations(ctx) : [],
+      can(ctx, 'items.view') ? listItems(ctx) : [],
+      can(ctx, 'users.view') ? listUsers(ctx) : [],
+      can(ctx, 'audit.view') ? recentAuditLogs(6) : [],
+      can(ctx, 'requests.approve') ? pendingReviewCount(ctx) : Promise.resolve(0),
+      can(ctx, 'requests.fulfill') ? pendingFulfillmentCount(ctx) : Promise.resolve(0),
+      myTasks(ctx),
+      can(ctx, 'assets.view') ? listAssets(ctx) : [],
+    ])
   const alerts = stock.filter((s) => s.level === 'out' || s.level === 'low' || s.level === 'reorder')
   const items = allItems.filter((i) => i.status === 'active')
 
   const stats = [
+    {
+      label: 'Pending actions for me',
+      value: tasks.length,
+      icon: ListChecks,
+      href: '/reports/my-tasks',
+      alert: tasks.length > 0,
+    },
     can(ctx, 'requests.approve') && {
       label: 'Requests awaiting my review',
       value: pendingRequests,
@@ -65,6 +77,12 @@ export default async function DashboardPage() {
       href: '/locations',
     },
     showStock && { label: 'Stock lines', value: stock.length, icon: Boxes, href: '/stock' },
+    can(ctx, 'assets.view') && {
+      label: 'Active fixed assets',
+      value: assets.filter((asset) => asset.status !== 'disposed').length,
+      icon: PackageSearch,
+      href: '/assets',
+    },
     can(ctx, 'users.view') && {
       label: 'Locked accounts',
       value: users.filter((u) => u.status === 'locked').length,
@@ -107,6 +125,41 @@ export default async function DashboardPage() {
             </li>
           ))}
         </ul>
+      )}
+
+      {tasks.length > 0 && (
+        <section aria-labelledby="tasks-heading">
+          <DataCard>
+            <div className="flex items-center justify-between border-b px-4 py-3">
+              <h2 id="tasks-heading" className="font-medium">
+                Waiting on you
+              </h2>
+              <Link href="/reports/my-tasks" className="text-sm font-medium text-brand hover:underline">
+                All {tasks.length} tasks
+              </Link>
+            </div>
+            <ul className="divide-y">
+              {tasks.slice(0, 6).map((task) => (
+                <li key={task.id}>
+                  <Link
+                    href={task.href}
+                    className="flex items-center justify-between gap-4 px-4 py-3 transition-colors hover:bg-accent/40"
+                  >
+                    <div className="flex min-w-0 flex-col gap-0.5">
+                      <span className="truncate text-sm font-medium">{task.description}</span>
+                      <span className="text-xs text-muted-foreground">
+                        {task.category} · <span className="font-mono">{task.reference}</span>
+                      </span>
+                    </div>
+                    <span className="shrink-0 text-xs text-muted-foreground">
+                      {task.ageDays === 0 ? 'Today' : `${task.ageDays} day${task.ageDays === 1 ? '' : 's'}`}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </DataCard>
+        </section>
       )}
 
       <div className="grid gap-6 xl:grid-cols-5">
