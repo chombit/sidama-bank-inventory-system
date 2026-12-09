@@ -84,6 +84,7 @@ export const seedUsers: User[] = [
   user('u_bm_yrg', 'Almaz Tesfaye', 'manager.yrg', 'branch_manager', 'br_yrg', 'dp_yrg_ops'),
   user('u_dh_fin', 'Yonas Girma', 'head.finance', 'department_head', 'br_ho', 'dp_fin'),
   user('u_emp', 'Hanna Wolde', 'employee.hws', 'employee', 'br_hws', 'dp_hws_cs'),
+  user('u_emp_ho', 'Lydia Markos', 'employee.ho', 'employee', 'br_ho', 'dp_fin'),
   user('u_appr', 'Bereket Lemma', 'approver', 'approver', 'br_ho', 'dp_fin'),
   user('u_aud', 'Tigist Abera', 'auditor', 'internal_auditor', 'br_ho', 'dp_audit'),
   user('u_sec', 'Samuel Mekonnen', 'itsecurity', 'it_security', 'br_ho', 'dp_it'),
