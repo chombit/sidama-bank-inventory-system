@@ -8,12 +8,16 @@ import { listItemRequests, pendingReviewCount } from '@/lib/server/queries'
 import { listLifecycleReturns } from '@/lib/server/queries-return-lifecycle'
 import type { SessionContext } from '@/lib/server/session'
 
-if (!process.env.DATABASE_URL && existsSync('.env.local')) {
-  for (const line of readFileSync('.env.local', 'utf8').split(/\r?\n/)) {
-    const match = line.match(/^\s*DATABASE_URL=(.*)$/)
-    if (match) process.env.DATABASE_URL = match[1].trim()
+if (existsSync('.env.local')) {
+  const envLocal = readFileSync('.env.local', 'utf8')
+  for (const key of ['DATABASE_URL', 'IAMS_DEMO_PASSWORD'] as const) {
+    if (process.env[key]) continue
+    const match = envLocal.match(new RegExp(`^\\s*${key}=(.*)$`, 'm'))
+    if (match) process.env[key] = match[1].trim()
   }
 }
+
+const demoPassword = process.env.IAMS_DEMO_PASSWORD
 
 const EXPECTED_ROLES: Record<string, string> = {
   admin: 'System Administrator',
@@ -79,13 +83,14 @@ describe('demo accounts', () => {
   })
 
   it('every listed account exists, is active, has its documented role and the shared password', async () => {
+    expect(demoPassword, 'Set IAMS_DEMO_PASSWORD in .env.local to verify demo sign-in').toBeTruthy()
     for (const account of DEMO_ACCOUNTS) {
       const user = await findUserByUsername(account.username)
       expect(user, account.username).not.toBeNull()
       expect(user!.status, account.username).toBe('active')
       const role = await findRole(user!.roleId)
       expect(role?.name, account.username).toBe(EXPECTED_ROLES[account.username])
-      expect(await verifyPassword('***REMOVED***', user!.passwordHash), account.username).toBe(true)
+      expect(await verifyPassword(demoPassword!, user!.passwordHash), account.username).toBe(true)
     }
   }, 60000)
 })

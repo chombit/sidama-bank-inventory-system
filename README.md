@@ -83,7 +83,8 @@ Internal Inventory & Asset Management System built with Next.js 16, React 19, Ta
    npm run dev
    ```
 
-   Sign in with any seeded username (for example `admin`) and password `***REMOVED***`.
+   Sign in with any seeded username (for example `admin`) and the shared demo password from
+   `IAMS_DEMO_PASSWORD` in your local `.env.local`.
 
 ## Database notes
 

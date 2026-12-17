@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import { redirect } from 'next/navigation'
 import { Boxes, Building2, ShieldCheck } from 'lucide-react'
 import { getSession } from '@/lib/server/session'
-import { DEMO_ACCOUNTS, DEMO_PASSWORD, demoAccountsEnabled } from '@/lib/server/demo-accounts'
+import { DEMO_ACCOUNTS, demoAccountsEnabled, getDemoPassword } from '@/lib/server/demo-accounts'
 import { LoginForm } from '@/components/auth/login-form'
 import { BrandMark } from '@/components/brand-mark'
 
@@ -62,7 +62,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           <LoginForm
             notice={notice}
             demoAccounts={showDemoAccounts ? DEMO_ACCOUNTS : undefined}
-            demoPassword={showDemoAccounts ? DEMO_PASSWORD : undefined}
+            demoPassword={showDemoAccounts ? getDemoPassword() : undefined}
           />
         </div>
       </section>

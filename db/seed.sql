@@ -1,5 +1,6 @@
 -- Seed data for Sidama Bank IAMS (MySQL 8+)
--- Demo password for every account: ***REMOVED***
+-- Demo accounts share one local-only password. Set it in your environment as
+-- IAMS_DEMO_PASSWORD; the value is never committed to this repository.
 -- Run after db/schema.sql
 
 SET NAMES utf8mb4;
@@ -50,7 +51,7 @@ INSERT INTO departments (id, name, branch_id) VALUES
 ('dp_alw_ops', 'Branch Operations', 'br_alw'),
 ('dp_dla_ops', 'Branch Operations', 'br_dla');
 
--- scrypt hash of "***REMOVED***" (identical for every demo account)
+-- scrypt hash of the local demo password (the password itself is not committed)
 INSERT INTO users (id, full_name, username, email, password_hash, role_id, branch_id, department_id, status) VALUES
 ('u_admin', 'Tadesse Bekele', 'admin', 'admin@sidamabank.et', 'scrypt$5b1d4a0f7c3e9a2b6d8f1e4c7a9b2d3e$23ab57e9ff2fac0d76ab672947100f86f2c5ca5fde6bc11552a402ca206a97aa744e26c9a5b6127a9d9cc646a40a9b6d5aa8be96837c012ba32abc2bf4c8cbf1', 'system_admin', 'br_ho', 'dp_it', 'active'),
 ('u_fmo', 'Meron Hailu', 'fm.officer', 'fm.officer@sidamabank.et', 'scrypt$5b1d4a0f7c3e9a2b6d8f1e4c7a9b2d3e$23ab57e9ff2fac0d76ab672947100f86f2c5ca5fde6bc11552a402ca206a97aa744e26c9a5b6127a9d9cc646a40a9b6d5aa8be96837c012ba32abc2bf4c8cbf1', 'facility_management_officer', 'br_ho', 'dp_fm', 'active'),

@@ -4,8 +4,14 @@ import 'server-only'
  * Local demonstration credentials only. This module is read by the server
  * component for the sign-in page, which decides whether the section is sent to
  * the browser at all. Never enable it against a production database.
+ *
+ * The shared demo password is never committed. Set IAMS_DEMO_PASSWORD in your
+ * local environment (.env.local) to enable the demo sign-in section.
  */
-export const DEMO_PASSWORD = '***REMOVED***'
+export function getDemoPassword(): string | undefined {
+  const value = process.env.IAMS_DEMO_PASSWORD?.trim()
+  return value || undefined
+}
 
 export const DEMO_ACCOUNTS = [
   { label: 'System Administrator', username: 'admin' },
@@ -29,6 +35,7 @@ export const DEMO_ACCOUNTS = [
 export function demoAccountsEnabled(): boolean {
   if (process.env.NODE_ENV === 'production') return false
   if (process.env.IAMS_DEMO_ACCOUNTS === 'off') return false
+  if (!getDemoPassword()) return false
   if (process.env.IAMS_DEMO_ACCOUNTS === 'on') return true
   const url = process.env.DATABASE_URL ?? ''
   return /(?:@|\/\/)(?:localhost|127\.0\.0\.1)(?::|\/|$)/.test(url)

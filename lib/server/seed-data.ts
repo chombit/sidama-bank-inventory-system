@@ -1,7 +1,8 @@
 import 'server-only'
 import type { Branch, Department, Item, Location, StockBalance, User } from '@/lib/types'
 
-// scrypt hash of the demo password "***REMOVED***" (same value as db/seed.sql)
+// scrypt hash of the local demo password (same value as db/seed.sql).
+// The password itself comes from IAMS_DEMO_PASSWORD and is never committed.
 export const SEED_PASSWORD_HASH =
   'scrypt$5b1d4a0f7c3e9a2b6d8f1e4c7a9b2d3e$23ab57e9ff2fac0d76ab672947100f86f2c5ca5fde6bc11552a402ca206a97aa744e26c9a5b6127a9d9cc646a40a9b6d5aa8be96837c012ba32abc2bf4c8cbf1'
 
