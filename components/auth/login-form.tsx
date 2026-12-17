@@ -1,7 +1,7 @@
 'use client'
 
-import { useState, useTransition } from 'react'
-import { AlertCircle, Info, Loader2 } from 'lucide-react'
+import { useActionState, useState } from 'react'
+import { AlertCircle, Check, Copy, Info, Loader2 } from 'lucide-react'
 import { signIn } from '@/app/actions/auth'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -11,27 +11,36 @@ import { cn } from '@/lib/utils'
 
 const initial: ActionState = { status: 'idle' }
 
-export function LoginForm({ notice }: { notice?: { tone: 'info' | 'warning'; text: string } }) {
-  const [state, setState] = useState<ActionState>(initial)
-  const [pending, startTransition] = useTransition()
+export interface DemoAccount {
+  label: string
+  username: string
+}
 
-  console.log('[LoginForm] Component rendered, pending:', pending)
+export function LoginForm({
+  notice,
+  demoAccounts,
+  demoPassword,
+}: {
+  notice?: { tone: 'info' | 'warning'; text: string }
+  demoAccounts?: readonly DemoAccount[]
+  demoPassword?: string
+}) {
+  const [state, formAction, pending] = useActionState(signIn, initial)
+  const [username, setUsername] = useState('')
+  const [copied, setCopied] = useState<string | null>(null)
 
-  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    console.log('[LoginForm] Form submitted!')
-    const formData = new FormData(e.currentTarget)
-    console.log('[LoginForm] Username:', formData.get('username'))
-    startTransition(async () => {
-      console.log('[LoginForm] Calling signIn action...')
-      const result = await signIn(initial, formData)
-      console.log('[LoginForm] Result:', result)
-      setState(result)
-    })
+  async function copy(key: string, value: string) {
+    try {
+      await navigator.clipboard.writeText(value)
+      setCopied(key)
+      window.setTimeout(() => setCopied((current) => (current === key ? null : current)), 1500)
+    } catch {
+      setCopied(null)
+    }
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-5" noValidate>
+    <form action={formAction} className="flex flex-col gap-5" noValidate>
       {state.status === 'error' && state.message ? (
         <div
           role="alert"
@@ -64,6 +73,8 @@ export function LoginForm({ notice }: { notice?: { tone: 'info' | 'warning'; tex
           autoCapitalize="none"
           spellCheck={false}
           required
+          value={username}
+          onChange={(event) => setUsername(event.target.value)}
           aria-invalid={Boolean(state.fieldErrors?.username)}
           aria-describedby={state.fieldErrors?.username ? 'username-error' : undefined}
         />
@@ -94,6 +105,59 @@ export function LoginForm({ notice }: { notice?: { tone: 'info' | 'warning'; tex
         {pending && <Loader2 className="animate-spin" aria-hidden="true" />}
         {pending ? 'Signing in…' : 'Sign in'}
       </Button>
+
+      {demoAccounts && demoAccounts.length > 0 && demoPassword ? (
+        <section aria-labelledby="demo-accounts-heading" className="rounded-lg border bg-card p-4 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <p id="demo-accounts-heading" className="font-medium text-foreground">
+              Demo Accounts
+            </p>
+            <span className="rounded-full border px-2 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">
+              Local only
+            </span>
+          </div>
+          <div className="mt-2 flex items-center gap-2">
+            <span className="text-muted-foreground">Shared password</span>
+            <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-foreground">{demoPassword}</code>
+            <button
+              type="button"
+              onClick={() => copy('password', demoPassword)}
+              className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
+              aria-label="Copy shared demo password"
+            >
+              {copied === 'password' ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+              {copied === 'password' ? 'Copied' : 'Copy'}
+            </button>
+          </div>
+          <ul className="mt-3 grid grid-cols-1 gap-1 sm:grid-cols-2">
+            {demoAccounts.map((account) => (
+              <li key={account.username} className="flex items-center justify-between gap-2 rounded px-1 py-0.5 hover:bg-muted">
+                <button
+                  type="button"
+                  onClick={() => setUsername(account.username)}
+                  className="min-w-0 text-left"
+                  title={`Use ${account.username}`}
+                >
+                  <span className="block truncate text-muted-foreground">{account.label}</span>
+                  <code className="font-mono text-foreground">{account.username}</code>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => copy(account.username, account.username)}
+                  className="text-muted-foreground hover:text-foreground"
+                  aria-label={`Copy username ${account.username}`}
+                >
+                  {copied === account.username ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+                </button>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-3 text-[11px] leading-relaxed text-muted-foreground">
+            Select a username to fill the sign-in field. Credentials are shown only for local demonstration and are
+            never available in production.
+          </p>
+        </section>
+      ) : null}
     </form>
   )
 }

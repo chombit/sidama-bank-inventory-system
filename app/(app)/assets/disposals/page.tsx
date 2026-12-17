@@ -30,7 +30,7 @@ const STATUS_TONES: Record<DisposalStatus, Tone> = {
 export default async function DisposalsPage({ searchParams }: { searchParams: SearchParams }) {
   const ctx = await requirePermission('assets.view', 'asset_disposals')
   const canDispose = can(ctx, 'assets.dispose')
-  const canApprove = ctx.user.roleId === 'approving_authority'
+  const canApprove = can(ctx, 'assets.disposal.approve')
 
   const params = await searchParams
   const status = param(params, 'status')

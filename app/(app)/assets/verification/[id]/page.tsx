@@ -43,7 +43,7 @@ export default async function VerificationDetailPage({ params }: { params: Promi
   if (!round) notFound()
 
   const canVerify = can(ctx, 'assets.verify')
-  const canApprove = ctx.user.roleId === 'approving_authority' && round.createdBy !== ctx.user.id
+  const canApprove = can(ctx, 'assets.verification.approve') && round.createdBy !== ctx.user.id
   const pendingLines = round.lines.filter((line) => line.result === 'pending').length
   const canReconcile = canVerify && round.status === 'counting' && pendingLines === 0
 

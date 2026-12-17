@@ -11,7 +11,7 @@ import { UnlockButton } from '@/components/forms/unlock-button'
 import { can, requirePermission } from '@/lib/server/access'
 import { departmentOptions, listUsers, scopedBranches } from '@/lib/server/queries'
 import { matchesQuery, paginate, param, type SearchParams } from '@/lib/list-params'
-import { ROLES, ROLE_IDS } from '@/lib/rbac'
+import { listRoles } from '@/lib/server/roles'
 import { formatRelative } from '@/lib/format'
 
 export const metadata: Metadata = { title: 'Users' }
@@ -25,13 +25,14 @@ export default async function UsersPage({ searchParams }: { searchParams: Search
   const branch = param(sp, 'branch')
   const canManage = can(ctx, 'users.manage')
   const canUnlock = can(ctx, 'users.unlock')
-  const [branchRows, departmentRows, userRows] = await Promise.all([
+  const [branchRows, departmentRows, userRows, roleRows] = await Promise.all([
     scopedBranches(ctx),
     departmentOptions(ctx),
     listUsers(ctx),
+    listRoles({ includeArchived: false }),
   ])
   const branches = branchRows.map((b) => ({ id: b.id, name: b.name }))
-  const roles = ROLE_IDS.map((id) => ({ id, name: ROLES[id].name }))
+  const roles = roleRows.map((role) => ({ id: role.id, name: role.name }))
   const options = { branches, roles, departments: departmentRows }
 
   const filtered = userRows.filter(

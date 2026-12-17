@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Pill } from '@/components/data/status-badge'
 import { AcknowledgementForm } from '@/components/forms/acknowledgement-form'
-import { can, canAccessBranch, requirePermission } from '@/lib/server/access'
+import { can, canAccessBranch, requireSession } from '@/lib/server/access'
 import { findLocation } from '@/lib/server/db'
 import { findGIV } from '@/lib/server/queries-giv'
 import { formatDate, formatNumber } from '@/lib/format'
@@ -15,7 +15,7 @@ import { formatDate, formatNumber } from '@/lib/format'
 export const metadata: Metadata = { title: 'GIV Details' }
 
 export default async function GIVDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  const ctx = await requirePermission('giv.view', 'giv')
+  const ctx = await requireSession()
   const { id } = await params
   const giv = await findGIV(id)
   if (!giv) notFound()
@@ -24,8 +24,11 @@ export default async function GIVDetailPage({ params }: { params: Promise<{ id: 
   const sameBranch = location ? canAccessBranch(ctx, location.branchId) : false
   const inCustody =
     !can(ctx, 'scope.own_locations') || (location ? location.custodianUserId === ctx.user.id : false)
-  if (!sameBranch || !inCustody) notFound()
-  const canManage = can(ctx, 'giv.manage') && sameBranch && inCustody
+  const isRecipient = giv.issuedToUser === ctx.user.id
+  const canViewGiv = can(ctx, 'giv.view') && sameBranch && inCustody
+  if (!canViewGiv && !isRecipient) notFound()
+  const canAcknowledge = isRecipient && !giv.acknowledgementReference
+  const issuedQuantity = giv.items.reduce((sum, line) => sum + line.quantity, 0)
 
   return (
     <div className="flex flex-col gap-6">
@@ -53,15 +56,16 @@ export default async function GIVDetailPage({ params }: { params: Promise<{ id: 
             ) : null}
           </p>
         </div>
-        {canManage && (
+        {canAcknowledge && (
           <AcknowledgementForm
             givId={giv.id}
             givNumber={giv.givNumber}
             reference={giv.acknowledgementReference}
+            issuedQuantity={issuedQuantity}
             trigger={
               <Button>
                 <CheckCircle2 className="size-4" aria-hidden="true" />
-                {giv.acknowledgementReference ? 'Update acknowledgement' : 'Record acknowledgement'}
+                Acknowledge receipt
               </Button>
             }
           />
@@ -102,19 +106,35 @@ export default async function GIVDetailPage({ params }: { params: Promise<{ id: 
 
         <Card>
           <CardHeader>
-            <CardTitle>Signed acknowledgement</CardTitle>
+            <CardTitle>Employee acknowledgement</CardTitle>
             <CardDescription>
-              The signed form is attached to the GIV record. Without it the issue remains outstanding.
+              The recipient confirms the quantity actually received. Without it the issue remains outstanding.
             </CardDescription>
           </CardHeader>
           <CardContent>
             {giv.acknowledgementReference ? (
-              <p className="text-sm">
-                Recorded reference: <span className="font-mono">{giv.acknowledgementReference}</span>
+              <div className="flex flex-col gap-1 text-sm">
+                <p>
+                  Recorded reference: <span className="font-mono">{giv.acknowledgementReference}</span>
+                </p>
+                {giv.receivedQuantity != null && (
+                  <p className="text-muted-foreground">
+                    Received {formatNumber(giv.receivedQuantity)} of {formatNumber(issuedQuantity)} unit(s).
+                  </p>
+                )}
+                {giv.acknowledgedAt && (
+                  <p className="text-xs text-muted-foreground">
+                    Acknowledged by the recipient on {formatDate(giv.acknowledgedAt)}.
+                  </p>
+                )}
+              </div>
+            ) : isRecipient ? (
+              <p className="text-sm text-muted-foreground">
+                No acknowledgement recorded yet. Use the button above to confirm what you received.
               </p>
             ) : (
               <p className="text-sm text-muted-foreground">
-                No acknowledgement recorded yet. Use the button above to record the signed form or scan.
+                Awaiting acknowledgement from the employee who received the items.
               </p>
             )}
           </CardContent>

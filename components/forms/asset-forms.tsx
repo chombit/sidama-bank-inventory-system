@@ -159,8 +159,8 @@ export function AssignAssetForm({
   return (
     <FormDialog
       trigger={trigger}
-      title="Assign an asset to a custodian"
-      description="The employee and the Asset Management Officer sign the acknowledgement form."
+      title="Assign an asset to an employee"
+      description="The asset stays pending until the named employee personally acknowledges receipt from My assets."
       action={assignAssetAction}
       submitLabel="Assign asset"
       wide
@@ -176,7 +176,7 @@ export function AssignAssetForm({
               ))}
             </NativeSelect>
           </Field>
-          <Field label="Custodian" htmlFor="toUserId" error={state.fieldErrors?.toUserId}>
+          <Field label="Employee" htmlFor="toUserId" error={state.fieldErrors?.toUserId}>
             <NativeSelect {...errorProps(state, 'toUserId')}>
               {users.map((user) => (
                 <option key={user.id} value={user.id}>
@@ -199,7 +199,6 @@ export function AssignAssetForm({
           </Field>
           <Field label="Location" htmlFor="locationId" error={state.fieldErrors?.locationId}>
             <NativeSelect {...errorProps(state, 'locationId')}>
-              <option value="">Not recorded</option>
               {locations.map((location) => (
                 <option key={location.id} value={location.id}>
                   {location.name}
@@ -217,13 +216,25 @@ export function AssignAssetForm({
             </NativeSelect>
           </Field>
           <Field
-            label="Signed acknowledgement"
-            htmlFor="acknowledgementReference"
-            error={state.fieldErrors?.acknowledgementReference}
+            label="Assignment reason"
+            htmlFor="assignmentReason"
+            error={state.fieldErrors?.assignmentReason}
+            className="sm:col-span-2"
           >
-            <Input {...errorProps(state, 'acknowledgementReference')} placeholder="Form number or scan reference" />
+            <Input
+              {...errorProps(state, 'assignmentReason')}
+              placeholder="e.g. Replacement laptop for the customer service desk"
+            />
           </Field>
-          <Field label="Notes" htmlFor="notes" error={state.fieldErrors?.notes} className="sm:col-span-2">
+          <Field
+            label="Assignment reference"
+            htmlFor="assignmentReference"
+            error={state.fieldErrors?.assignmentReference}
+            hint="Optional handover form or memo reference."
+          >
+            <Input {...errorProps(state, 'assignmentReference')} placeholder="e.g. HND-2026-0042" />
+          </Field>
+          <Field label="Notes" htmlFor="notes" error={state.fieldErrors?.notes}>
             <Textarea {...errorProps(state, 'notes')} rows={2} />
           </Field>
         </div>

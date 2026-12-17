@@ -43,7 +43,7 @@ export default async function ClearanceDetailPage({ params }: { params: Promise<
   const retained = clearance.items.filter((item) => item.status === 'retained')
   const isNewHead =
     clearance.newDepartmentId === ctx.user.departmentId &&
-    (ctx.user.roleId === 'department_head' || ctx.user.roleId === 'branch_manager')
+    can(ctx, 'clearance.approve')
   const canApproveTransfer =
     clearance.kind === 'department_transfer' &&
     !clearance.newDepartmentApprovedBy &&

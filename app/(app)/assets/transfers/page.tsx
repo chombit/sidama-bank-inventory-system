@@ -134,7 +134,7 @@ export default async function AssetTransfersPage({ searchParams }: { searchParam
                       {(() => {
                         const isReceivingHead =
                           ctx.user.departmentId === row.toDepartmentId &&
-                          (ctx.user.roleId === 'department_head' || ctx.user.roleId === 'branch_manager')
+                          can(ctx, 'assets.transfer.approve')
                         const mayDecide = canManage || isReceivingHead
                         const mayReceive = canManage || isReceivingHead || ctx.user.id === row.toUserId
                         return (

@@ -4,16 +4,18 @@ import { GRVForm } from '@/components/forms/grv-form'
 import { requirePermission } from '@/lib/server/access'
 import { listItems, scopedLocations } from '@/lib/server/queries'
 import { listPurchaseReceipts } from '@/lib/server/queries-purchases'
+import { listSuppliers } from '@/lib/server/queries-suppliers'
 
 export const metadata: Metadata = { title: 'New Goods Receiving Voucher' }
 
 export default async function NewGRVPage() {
   const ctx = await requirePermission('grv.manage', 'grv')
 
-  const [locations, items, purchaseReceipts] = await Promise.all([
+  const [locations, items, purchaseReceipts, suppliers] = await Promise.all([
     scopedLocations(ctx),
     listItems(ctx),
     listPurchaseReceipts(),
+    listSuppliers({ status: 'active' }),
   ])
 
   return (
@@ -35,6 +37,7 @@ export default async function NewGRVPage() {
             itemCode: item.itemCode,
             unitOfMeasurement: item.unitOfMeasurement,
           }))}
+        suppliers={suppliers.map((supplier) => ({ id: supplier.id, name: supplier.name }))}
         purchaseReceipts={purchaseReceipts.map((receipt) => ({
           id: receipt.id,
           receiptNumber: receipt.receiptNumber,

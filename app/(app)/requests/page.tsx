@@ -103,14 +103,14 @@ export default async function RequestsPage({ searchParams }: { searchParams: Sea
   const approvableLevel = (request: ItemRequest): 1 | 2 | null => {
     if (!canApprove || request.requesterId === ctx.user.id) return null
     const level = request.status === 'pending_first' ? 1 : request.status === 'pending_second' ? 2 : null
-    return level && canApproveAtLevel(ctx.user.roleId, level) ? level : null
+    return level && canApproveAtLevel(ctx.permissions, level) ? level : null
   }
 
   return (
     <>
       <PageHeader
         title="Item requests"
-        description="Controlled requisitions with maker-checker review, Facility Management clearance and auditable stock issue."
+        description="Controlled requisitions for consumables and fixed assets: Department Head review, Approving Authority decision, then store issue and employee acknowledgement."
         actions={
           canCreate && (
             <RequestForm
@@ -249,8 +249,7 @@ export default async function RequestsPage({ searchParams }: { searchParams: Sea
                       canFulfill={canFulfill}
                       canCancelOutstanding={
                         canFulfill ||
-                        ctx.user.roleId === 'department_head' ||
-                        ctx.user.roleId === 'branch_manager'
+                        can(ctx, 'requests.cancel')
                       }
                       canReceiveUnlisted={canReceiveUnlisted}
                     />

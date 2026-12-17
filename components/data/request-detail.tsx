@@ -135,7 +135,7 @@ export function RequestDetail({
           <Detail label="Delivery location">{request.deliveryLocationName ?? 'Branch store / collection'}</Detail>
           <Detail label="Submitted">{formatDateTime(request.submittedAt)}</Detail>
           <Detail label="Approval route">
-            {request.requiredApprovalLevels} level{request.requiredApprovalLevels > 1 ? 's' : ''}
+            Department Head → Approving Authority (two mandatory stages)
           </Detail>
           <div className="col-span-full flex flex-col gap-0.5">
             <dt className="text-xs text-muted-foreground">Business justification</dt>

@@ -66,9 +66,11 @@ function Fields({ user, options, state }: { user?: PublicUser; options: Options;
         <Field label="Role" htmlFor="roleId" error={state.fieldErrors?.roleId}>
           <NativeSelect {...errorProps(state, 'roleId')} defaultValue={user?.roleId ?? 'employee'}>
             {options.roles.map((r) => (
+              user || r.id !== 'system_admin' ? (
               <option key={r.id} value={r.id}>
                 {r.name}
               </option>
+              ) : null
             ))}
           </NativeSelect>
         </Field>

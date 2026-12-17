@@ -1,6 +1,7 @@
 'use client'
 
 import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
 import { FormDialog, Field, errorProps } from '@/components/data/form-dialog'
 import { recordAcknowledgementAction } from '@/app/actions/giv'
 
@@ -8,20 +9,22 @@ export function AcknowledgementForm({
   givId,
   givNumber,
   reference,
+  issuedQuantity,
   trigger,
 }: {
   givId: string
   givNumber: string
   reference: string | null
+  issuedQuantity: number
   trigger: React.ReactElement
 }) {
   return (
     <FormDialog
       trigger={trigger}
-      title={`Signed acknowledgement for ${givNumber}`}
-      description="Record the signed delivery acknowledgement reference or uploaded scan so the issue is evidenced (3.2)."
+      title={`Acknowledge receipt of ${givNumber}`}
+      description="Confirm what you actually received. Your signed-in identity is recorded as the recipient; a storekeeper cannot acknowledge on your behalf."
       action={recordAcknowledgementAction}
-      submitLabel="Save acknowledgement"
+      submitLabel="Acknowledge receipt"
     >
       {(state) => (
         <>
@@ -38,6 +41,31 @@ export function AcknowledgementForm({
               placeholder="e.g. ACK-2026-0042"
               autoComplete="off"
             />
+          </Field>
+          <Field
+            label="Quantity actually received"
+            htmlFor="receivedQuantity"
+            error={state.fieldErrors?.receivedQuantity}
+            hint={`The voucher issued ${issuedQuantity} unit(s). Leave blank only if you received all of them.`}
+          >
+            <Input
+              {...errorProps(state, 'receivedQuantity')}
+              type="number"
+              min={0}
+              max={issuedQuantity}
+              step={1}
+              inputMode="numeric"
+              defaultValue={issuedQuantity}
+              className="tabular-nums"
+            />
+          </Field>
+          <Field
+            label="Receipt notes"
+            htmlFor="notes"
+            error={state.fieldErrors?.notes}
+            hint="Optional: condition, missing items or custody remarks."
+          >
+            <Textarea {...errorProps(state, 'notes')} rows={2} placeholder="e.g. Received in good condition" />
           </Field>
         </>
       )}
