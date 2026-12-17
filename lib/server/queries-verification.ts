@@ -10,6 +10,7 @@ import { can } from './access'
 import { writeAudit } from './audit'
 import { newId, now, sql, sqlOne, transaction, type SqlRunner } from './db'
 import { notifyUsers } from './notifications'
+import { usersWithPermission } from './roles'
 import type { SessionContext } from './session'
 
 function branchScope(ctx: SessionContext, column: string, params: unknown[]) {
@@ -275,9 +276,7 @@ export async function countVerificationLine(
 }
 
 async function notifyAuthority(tx: SqlRunner, input: { title: string; body: string; entityId: string }) {
-  const approvers = await tx.query<{ id: string }>(
-    `SELECT id FROM users WHERE status = 'active' AND role_id = 'approving_authority'`,
-  )
+  const approvers = await usersWithPermission('assets.verification.approve', {}, tx)
   await notifyUsers(tx, approvers.map((row: { id: string }) => row.id), {
     type: 'asset_verification',
     title: input.title,

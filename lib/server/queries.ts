@@ -1,5 +1,4 @@
 import 'server-only'
-import { ROLES } from '@/lib/rbac'
 import type {
   AuditLog,
   Branch,
@@ -14,6 +13,7 @@ import type {
   RoleId,
   StockTransaction,
 } from '@/lib/types'
+import { roleNames } from '@/lib/server/roles'
 import {
   APPROVAL_COLS,
   BRANCH_COLS,
@@ -111,7 +111,7 @@ export async function listUsers(ctx: SessionContext) {
   const params: unknown[] = []
   let scope: string
   if (can(ctx, 'scope.all_branches')) scope = 'TRUE'
-  else if (ctx.user.roleId === 'department_head') {
+  else if (can(ctx, 'scope.department')) {
     params.push(ctx.user.departmentId)
     scope = `u.department_id = $1`
   } else scope = branchScope(ctx, 'u.branch_id', params)
@@ -125,7 +125,8 @@ export async function listUsers(ctx: SessionContext) {
      ORDER BY u.full_name`,
     params,
   )
-  return rows.map((u) => ({ ...u, roleName: ROLES[u.roleId].name }))
+  const names = await roleNames()
+  return rows.map((u) => ({ ...u, roleName: names[u.roleId] ?? u.roleId }))
 }
 
 export function listItems(ctx: SessionContext) {
@@ -196,25 +197,26 @@ export async function categories() {
   return rows.map((r) => r.category)
 }
 
-const CUSTODIAN_ROLES: RoleId[] = [
-  'storekeeper',
-  'asset_management_officer',
-  'facility_management_officer',
-  'branch_manager',
-]
-
 export async function custodianCandidates(branchId?: string) {
-  const params: unknown[] = [...CUSTODIAN_ROLES, branchId ?? null]
-  const roleSlots = CUSTODIAN_ROLES.map((_, i) => `$${i + 1}`).join(', ')
-  const branchSlot = `$${params.length}`
+  const params: unknown[] = [JSON.stringify('locations.custody')]
+  const clauses = [
+    "u.status = 'active'",
+    "r.status = 'active'",
+    'JSON_CONTAINS(r.permissions, $1)',
+  ]
+  if (branchId) {
+    params.push(branchId)
+    clauses.push(`u.branch_id = $${params.length}`)
+  }
   const rows = await sql<{ id: string; fullName: string; branchId: string; roleId: RoleId }>(
-    `SELECT id, full_name AS "fullName", branch_id AS "branchId", role_id AS "roleId"
-     FROM users
-     WHERE status = 'active' AND role_id IN (${roleSlots}) AND (${branchSlot} IS NULL OR branch_id = ${branchSlot})
-     ORDER BY full_name`,
+    `SELECT u.id, u.full_name AS "fullName", u.branch_id AS "branchId", u.role_id AS "roleId"
+     FROM users u JOIN roles r ON r.id = u.role_id
+     WHERE ${clauses.join(' AND ')}
+     ORDER BY u.full_name`,
     params,
   )
-  return rows.map(({ roleId, ...u }) => ({ ...u, roleName: ROLES[roleId].name }))
+  const names = await roleNames()
+  return rows.map(({ roleId, ...u }) => ({ ...u, roleName: names[roleId] ?? roleId }))
 }
 
 export function departmentOptions(ctx: SessionContext) {
@@ -348,7 +350,7 @@ export async function listItemRequests(ctx: SessionContext, view: RequestView = 
   } else {
     scope = branchScope(ctx, 'r.branch_id', params)
     // Department heads see only their own department, even within the same branch.
-    if (ctx.user.roleId === 'department_head' && ctx.user.departmentId) {
+    if (can(ctx, 'scope.department') && ctx.user.departmentId) {
       params.push(ctx.user.departmentId)
       scope += ` AND r.department_id = $${params.length}`
     }
@@ -476,7 +478,7 @@ export async function pendingReviewCount(ctx: SessionContext) {
   return rows.filter(
     (r) =>
       r.requesterId !== ctx.user.id &&
-      canApproveAtLevel(ctx.user.roleId, r.status === 'pending_first' ? 1 : 2),
+      canApproveAtLevel(ctx.permissions, r.status === 'pending_first' ? 1 : 2),
   ).length
 }
 

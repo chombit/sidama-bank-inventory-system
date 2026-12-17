@@ -2,13 +2,14 @@
 
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
-import type { ActionState, ItemType, RoleId } from '@/lib/types'
-import { ROLE_IDS } from '@/lib/rbac'
+import type { ActionState, ItemType, RoleId, UserStatus } from '@/lib/types'
 import { exists, findBranch, findDepartment, findItem, findUser, insertRow, newId, updateRow } from '@/lib/server/db'
 import { writeAudit } from '@/lib/server/audit'
 import { authorizeAction } from '@/lib/server/access'
 import { hashPassword } from '@/lib/server/password'
 import { revokeUserSessions } from '@/lib/server/session'
+import { createRoleChangeRequestAction } from '@/app/actions/role-governance'
+import { findActiveRole, countActiveSystemAdmins, countOtherActiveSystemAdmins } from '@/lib/server/roles'
 import {
   UNAUTHORIZED,
   diff,
@@ -35,7 +36,7 @@ const userSchema = z.object({
     .toLowerCase()
     .regex(/^[a-z0-9._]{3,32}$/, 'Use 3–32 lowercase letters, digits, dots or underscores'),
   email: z.email('Enter a valid email').trim().toLowerCase(),
-  roleId: z.enum(ROLE_IDS as [RoleId, ...RoleId[]]),
+  roleId: z.string().min(1).max(64),
   branchId: z.string().min(1, 'Select a branch'),
   departmentId: z.string().optional().transform((v) => v || null),
   status: z.enum(['active', 'inactive']),
@@ -69,17 +70,32 @@ export async function saveUser(_prev: ActionState, formData: FormData): Promise<
   if (id) {
     const user = await findUser(id)
     if (!user) return { status: 'error', message: 'User not found.' }
+    if (user.roleId === 'system_admin' && data.status !== 'active') {
+      if (await countOtherActiveSystemAdmins(user.id) === 0) {
+        return { status: 'error', message: 'The last active System Administrator cannot be deactivated.' }
+      }
+    }
     if (user.id === ctx.user.id && (data.roleId !== user.roleId || data.status !== 'active')) {
       return { status: 'error', message: 'You cannot change your own role or deactivate your own account.' }
     }
-    const nextStatus = user.status === 'locked' && data.status === 'active' ? 'locked' : data.status
-    const { oldValue, newValue, changed } = diff(user, { ...data, status: nextStatus })
+    if (data.roleId !== user.roleId) {
+      const role = await findActiveRole(data.roleId)
+      if (!role) return fieldError('roleId', 'Select an active role.')
+      if (user.roleId === 'system_admin') {
+        if (await countOtherActiveSystemAdmins(user.id) === 0) {
+          return { status: 'error', message: 'The last active System Administrator cannot be reassigned.' }
+        }
+      }
+    }
+    const nextStatus: UserStatus = user.status === 'locked' && data.status === 'active' ? 'locked' : data.status
+    const profileData = { ...data, roleId: user.roleId, status: nextStatus }
+    const { oldValue, newValue, changed } = diff(user, profileData)
     if (changed || password) {
       await updateRow('users', id, {
         ...newValue,
         ...(password ? { passwordHash: await hashPassword(password) } : {}),
       })
-      if ('roleId' in newValue || 'status' in newValue || password) await revokeUserSessions(user.id)
+      if ('status' in newValue || password) await revokeUserSessions(user.id)
       await writeAudit({
         ...actor,
         action: 'UPDATE',
@@ -89,10 +105,19 @@ export async function saveUser(_prev: ActionState, formData: FormData): Promise<
         newValue: password ? { ...newValue, password: 'reset' } : newValue,
       })
     }
+    if (data.roleId !== user.roleId) {
+      return createRoleChangeRequestAction('user_role_assign', { userId: id, roleId: data.roleId }, 'Role replacement submitted through the user profile.')
+    }
   } else {
+    const role = await findActiveRole(data.roleId)
+    if (!role) return fieldError('roleId', 'Select an active role.')
+    if (data.roleId === 'system_admin') {
+      return { status: 'error', message: 'New System Administrators cannot be created directly. Use the secure initial-setup bootstrap or an approved role replacement.' }
+    }
     const user = { id: newId('us'), ...data, passwordHash: await hashPassword(password!) }
     await insertRow('users', user)
-    await writeAudit({ ...actor, action: 'CREATE', entityType: 'user', entityId: user.id, newValue: user })
+    const { passwordHash: _passwordHash, ...auditUser } = user
+    await writeAudit({ ...actor, action: 'CREATE', entityType: 'user', entityId: user.id, newValue: auditUser })
   }
   revalidatePath('/users')
   return { status: 'success', message: id ? 'User updated' : 'User created' }

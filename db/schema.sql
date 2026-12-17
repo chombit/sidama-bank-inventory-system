@@ -12,7 +12,15 @@ CREATE TABLE roles (
   name         VARCHAR(120) NOT NULL UNIQUE,
   description  TEXT,
   permissions  JSON NOT NULL,
-  created_at   DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
+  role_type    ENUM('builtin','custom') NOT NULL DEFAULT 'builtin',
+  status       ENUM('active','archived') NOT NULL DEFAULT 'active',
+  version      INT NOT NULL DEFAULT 1,
+  created_by   VARCHAR(64) NULL,
+  updated_by   VARCHAR(64) NULL,
+  archived_by  VARCHAR(64) NULL,
+  archived_at  DATETIME(3) NULL,
+  created_at   DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  updated_at   DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3)
 ) ENGINE=InnoDB;
 
 CREATE TABLE branches (
@@ -56,6 +64,56 @@ CREATE TABLE users (
 ) ENGINE=InnoDB;
 
 CREATE INDEX users_branch_idx ON users (branch_id);
+
+CREATE TABLE role_change_requests (
+  id                    VARCHAR(64) PRIMARY KEY,
+  request_type          ENUM('role_create','role_edit','user_role_assign','role_archive') NOT NULL,
+  status                ENUM('pending','approved','rejected','withdrawn') NOT NULL DEFAULT 'pending',
+  target_role_id        VARCHAR(64) NULL,
+  target_role_name      VARCHAR(120) NULL,
+  target_role_status    ENUM('active','archived') NULL,
+  target_user_id        VARCHAR(64) NULL,
+  target_user_name      VARCHAR(150) NULL,
+  target_user_status    ENUM('active','inactive','locked') NULL,
+  requested_by          VARCHAR(64) NOT NULL,
+  requested_by_name     VARCHAR(150) NOT NULL,
+  requested_at          DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  business_reason       VARCHAR(2000) NOT NULL,
+  previous_state        JSON NULL,
+  proposed_state        JSON NOT NULL,
+  base_version          INT NULL,
+  decided_by            VARCHAR(64) NULL,
+  decided_by_name       VARCHAR(150) NULL,
+  decided_at            DATETIME(3) NULL,
+  decision_comment      VARCHAR(2000) NULL,
+  applied_at            DATETIME(3) NULL,
+  created_at            DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  updated_at            DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  FOREIGN KEY (target_role_id) REFERENCES roles (id),
+  FOREIGN KEY (target_user_id) REFERENCES users (id),
+  FOREIGN KEY (requested_by) REFERENCES users (id),
+  FOREIGN KEY (decided_by) REFERENCES users (id),
+  CHECK (char_length(trim(business_reason)) >= 10)
+) ENGINE=InnoDB;
+
+CREATE INDEX role_change_requests_status_idx ON role_change_requests (status, requested_at DESC);
+CREATE INDEX role_change_requests_target_role_idx ON role_change_requests (target_role_id, status);
+CREATE INDEX role_change_requests_target_user_idx ON role_change_requests (target_user_id, status);
+
+CREATE TABLE role_change_history (
+  id            BIGINT AUTO_INCREMENT PRIMARY KEY,
+  request_id    VARCHAR(64) NOT NULL,
+  action        ENUM('CREATED','APPROVED','REJECTED','WITHDRAWN','APPLIED') NOT NULL,
+  actor_user_id VARCHAR(64) NULL,
+  actor_name    VARCHAR(150) NULL,
+  comment       VARCHAR(2000) NULL,
+  snapshot      JSON NOT NULL,
+  acted_at      DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  FOREIGN KEY (request_id) REFERENCES role_change_requests (id),
+  FOREIGN KEY (actor_user_id) REFERENCES users (id)
+) ENGINE=InnoDB;
+
+CREATE INDEX role_change_history_request_idx ON role_change_history (request_id, acted_at);
 
 CREATE TABLE locations (
   id                 VARCHAR(64) PRIMARY KEY,
@@ -155,6 +213,9 @@ CREATE TABLE goods_receiving_vouchers (
   id                 VARCHAR(64) PRIMARY KEY,
   grv_number         VARCHAR(32) NOT NULL UNIQUE COMMENT 'ገቢ ደረሰኝ ቁጥር',
   receipt_id         VARCHAR(64) NULL COMMENT 'Related purchase receipt',
+  receipt_reference  VARCHAR(64) NULL COMMENT 'Typed purchase receipt / invoice reference',
+  supplier_id        VARCHAR(64) NULL COMMENT 'Matched supplier master record, when one exists',
+  supplier_name      VARCHAR(180) NULL COMMENT 'Supplier name captured on receipt',
   received_date      DATE NOT NULL COMMENT 'የገባበት ቀን',
   location_id        VARCHAR(64) NOT NULL COMMENT 'Storage location where goods were received',
   received_by        VARCHAR(64) NOT NULL,
@@ -164,6 +225,7 @@ CREATE TABLE goods_receiving_vouchers (
   created_at         DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   updated_at         DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
   FOREIGN KEY (receipt_id) REFERENCES purchase_receipts (id),
+  FOREIGN KEY (supplier_id) REFERENCES suppliers (id),
   FOREIGN KEY (location_id) REFERENCES locations (id),
   FOREIGN KEY (received_by) REFERENCES users (id),
   FOREIGN KEY (inspected_by) REFERENCES users (id)
@@ -171,12 +233,14 @@ CREATE TABLE goods_receiving_vouchers (
 
 CREATE INDEX grv_date_idx ON goods_receiving_vouchers (received_date DESC);
 CREATE INDEX grv_location_idx ON goods_receiving_vouchers (location_id);
+CREATE INDEX grv_supplier_idx ON goods_receiving_vouchers (supplier_id);
 
 CREATE TABLE grv_items (
   id              BIGINT AUTO_INCREMENT PRIMARY KEY,
   grv_id          VARCHAR(64) NOT NULL,
   item_id         VARCHAR(64) NOT NULL,
   quantity        INT NOT NULL,
+  unit_of_measurement VARCHAR(40) NULL COMMENT 'Unit used on this receiving line (independent of catalogue unit)',
   serial_numbers  JSON NULL COMMENT 'ተ/ቁ - Array of serial numbers',
   condition_notes TEXT NULL COMMENT 'Item condition on receipt',
   CHECK (quantity > 0),
@@ -376,6 +440,7 @@ CREATE TABLE item_returns (
   returned_at         DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   transaction_reference VARCHAR(32) NULL COMMENT 'Ledger reference when returned to stock',
   created_at          DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  updated_at          DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
   CHECK (quantity > 0),
   FOREIGN KEY (request_id) REFERENCES item_requests (id),
   FOREIGN KEY (item_id) REFERENCES items (id),
@@ -401,12 +466,16 @@ CREATE TABLE goods_issue_vouchers (
   issued_by        VARCHAR(64) NOT NULL,
   purpose          VARCHAR(500) NULL,
   acknowledgement_reference VARCHAR(255) NULL COMMENT 'Signed acknowledgement form reference or upload path',
+  acknowledged_by  VARCHAR(64) NULL COMMENT 'Employee who confirmed actual receipt',
+  acknowledged_at  DATETIME(3) NULL,
+  received_quantity INT NULL COMMENT 'Total quantity actually received',
   created_at       DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   FOREIGN KEY (request_id) REFERENCES item_requests (id),
   FOREIGN KEY (location_id) REFERENCES locations (id),
   FOREIGN KEY (department_id) REFERENCES departments (id),
   FOREIGN KEY (issued_to_user) REFERENCES users (id),
-  FOREIGN KEY (issued_by) REFERENCES users (id)
+  FOREIGN KEY (issued_by) REFERENCES users (id),
+  FOREIGN KEY (acknowledged_by) REFERENCES users (id)
 ) ENGINE=InnoDB;
 
 CREATE INDEX giv_date_idx ON goods_issue_vouchers (issue_date DESC);
@@ -419,12 +488,16 @@ CREATE TABLE giv_items (
   item_id         VARCHAR(64) NOT NULL,
   quantity        INT NOT NULL,
   serial_numbers  JSON NULL COMMENT 'Serial numbers being issued',
+  received_quantity INT NOT NULL DEFAULT 0 COMMENT 'Quantity confirmed received by the employee',
+  fixed_asset_id  VARCHAR(64) NULL COMMENT 'Fixed asset whose custody this line records',
   CHECK (quantity > 0),
+  CHECK (received_quantity >= 0 AND received_quantity <= quantity),
   FOREIGN KEY (giv_id) REFERENCES goods_issue_vouchers (id),
   FOREIGN KEY (item_id) REFERENCES items (id)
 ) ENGINE=InnoDB;
 
 CREATE INDEX giv_items_giv_idx ON giv_items (giv_id);
+CREATE INDEX giv_items_asset_idx ON giv_items (fixed_asset_id);
 
 -- Fulfillments are append-only; the acknowledgement itself is recorded on the GIV
 -- that was produced for the delivery and read through this link.
@@ -534,12 +607,20 @@ CREATE TABLE fixed_assets (
   acquisition_cost      DECIMAL(14,2) NOT NULL DEFAULT 0.00,
   condition_status      ENUM('new', 'good', 'fair', 'poor', 'damaged') NOT NULL DEFAULT 'good',
   status                ENUM('in_stock', 'assigned', 'transfer_pending', 'under_maintenance',
-                             'reported_missing', 'written_off_lost', 'disposed') NOT NULL DEFAULT 'in_stock',
+                             'reported_missing', 'written_off_lost', 'disposed',
+                             'pending_acknowledgement') NOT NULL DEFAULT 'in_stock',
   branch_id             VARCHAR(64) NOT NULL,
   department_id         VARCHAR(64) NULL,
   location_id           VARCHAR(64) NULL,
   custodian_user_id     VARCHAR(64) NULL,
   custodian_name        VARCHAR(120) NULL,
+  custody_assigned_by   VARCHAR(64) NULL COMMENT 'Officer who placed the asset in pending custody',
+  custody_assigned_at   DATETIME(3) NULL,
+  custody_assignment_reason VARCHAR(1000) NULL,
+  custody_assignment_reference VARCHAR(255) NULL,
+  custody_acknowledged_by VARCHAR(64) NULL COMMENT 'Employee who personally acknowledged receipt',
+  custody_acknowledged_at DATETIME(3) NULL,
+  custody_acknowledgement_reference VARCHAR(255) NULL,
   notes                 VARCHAR(1000) NULL,
   created_by            VARCHAR(64) NOT NULL,
   created_at            DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
@@ -550,6 +631,8 @@ CREATE TABLE fixed_assets (
   FOREIGN KEY (department_id) REFERENCES departments (id),
   FOREIGN KEY (location_id) REFERENCES locations (id),
   FOREIGN KEY (custodian_user_id) REFERENCES users (id),
+  FOREIGN KEY (custody_assigned_by) REFERENCES users (id),
+  FOREIGN KEY (custody_acknowledged_by) REFERENCES users (id),
   FOREIGN KEY (created_by) REFERENCES users (id)
 ) ENGINE=InnoDB;
 
@@ -558,6 +641,11 @@ CREATE INDEX fixed_assets_branch_idx ON fixed_assets (branch_id, status);
 CREATE INDEX fixed_assets_custodian_idx ON fixed_assets (custodian_user_id);
 CREATE INDEX fixed_assets_location_idx ON fixed_assets (location_id);
 CREATE INDEX fixed_assets_department_idx ON fixed_assets (department_id);
+
+-- GIV lines may record the specific fixed asset whose custody was issued.
+ALTER TABLE giv_items
+  ADD CONSTRAINT giv_items_fixed_asset_fk
+  FOREIGN KEY (fixed_asset_id) REFERENCES fixed_assets (id);
 
 -- Append-only custody and lifecycle history for every fixed asset.
 CREATE TABLE asset_events (

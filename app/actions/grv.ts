@@ -61,11 +61,20 @@ export async function createGRVAction(formData: FormData): Promise<CreateGRVResu
   if (!ctx) return { success: false, error: 'You do not have permission to create GRVs.' }
 
   try {
-    const receiptId = readString(formData, 'receiptId')
+    const receiptReference = readString(formData, 'receiptReference')
+    const legacyReceiptId = readString(formData, 'receiptId')
+    const supplierName = readString(formData, 'supplierName')
     const receivedDate = readString(formData, 'receivedDate')
     const locationId = readString(formData, 'locationId')
     const inspectionNotes = readString(formData, 'inspectionNotes')
     const status = parseStatus(readString(formData, 'status'))
+
+    if (receiptReference.length > 64) {
+      return { success: false, error: 'Purchase receipt references cannot exceed 64 characters.' }
+    }
+    if (supplierName.length > 180) {
+      return { success: false, error: 'Supplier names cannot exceed 180 characters.' }
+    }
 
     const rawItems = formData.get('items')
     if (typeof rawItems !== 'string') {
@@ -91,12 +100,28 @@ export async function createGRVAction(formData: FormData): Promise<CreateGRVResu
           ? entry.serialNumbers.split(',').map((value) => value.trim()).filter(Boolean)
           : []
       const conditionNotes = typeof entry.conditionNotes === 'string' ? entry.conditionNotes.trim() : ''
+      const newItemRaw =
+        entry.newItem && typeof entry.newItem === 'object'
+          ? (entry.newItem as Record<string, unknown>)
+          : null
+      const unitRaw = typeof entry.unitOfMeasurement === 'string' ? entry.unitOfMeasurement : entry.unit
 
       return {
         itemId: typeof entry.itemId === 'string' ? entry.itemId.trim() : '',
+        itemName: typeof entry.itemName === 'string' ? entry.itemName.trim() : '',
         quantity: Number(entry.quantity),
+        unitOfMeasurement: typeof unitRaw === 'string' ? unitRaw.trim() : '',
         serialNumbers,
         conditionNotes: conditionNotes || null,
+        newItem: newItemRaw
+          ? {
+              category: typeof newItemRaw.category === 'string' ? newItemRaw.category.trim() : '',
+              itemType: newItemRaw.itemType === 'fixed_asset' ? ('fixed_asset' as const) : ('consumable' as const),
+              description:
+                typeof newItemRaw.description === 'string' ? newItemRaw.description.trim() : '',
+              hasSerialNumbers: Boolean(newItemRaw.hasSerialNumbers),
+            }
+          : null,
       }
     })
 
@@ -115,9 +140,29 @@ export async function createGRVAction(formData: FormData): Promise<CreateGRVResu
       return { success: false, error: 'You can only receive goods into locations in your custody.' }
     }
 
+    const requiresNewItem = items.some((item) => !item.itemId)
+    if (requiresNewItem && !can(ctx, 'items.manage')) {
+      return {
+        success: false,
+        error: 'Registering a new catalogue item requires the item management permission.',
+      }
+    }
+
     for (const item of items) {
-      if (!item.itemId) {
-        return { success: false, error: 'Each line must have an item selected.' }
+      if (!item.itemId && !item.itemName) {
+        return { success: false, error: 'Each line must have a catalogue item or a new item name.' }
+      }
+      if (!item.itemId && item.itemName.length > 180) {
+        return { success: false, error: 'Item names cannot exceed 180 characters.' }
+      }
+      if (!item.itemId && item.newItem?.category && item.newItem.category.length > 80) {
+        return { success: false, error: 'Item categories cannot exceed 80 characters.' }
+      }
+      if (!item.itemId && item.newItem?.description && item.newItem.description.length > 500) {
+        return { success: false, error: 'Item descriptions cannot exceed 500 characters.' }
+      }
+      if (item.unitOfMeasurement.length > 40) {
+        return { success: false, error: 'Units of measurement cannot exceed 40 characters.' }
       }
       if (!Number.isInteger(item.quantity) || item.quantity <= 0) {
         return { success: false, error: 'Quantity must be a whole number greater than 0.' }
@@ -125,12 +170,15 @@ export async function createGRVAction(formData: FormData): Promise<CreateGRVResu
     }
 
     const id = await createGRV({
-      receiptId: receiptId || null,
+      receiptId: legacyReceiptId || null,
+      receiptReference: receiptReference || null,
+      supplierName: supplierName || null,
       receivedDate,
       receivedBy: ctx.user.id,
       locationId,
       inspectionNotes: inspectionNotes || null,
       status,
+      allowNewItems: can(ctx, 'items.manage'),
       items,
     })
 
@@ -141,11 +189,13 @@ export async function createGRVAction(formData: FormData): Promise<CreateGRVResu
       entityType: 'grv',
       entityId: id,
       newValue: {
-        receiptId: receiptId || null,
+        receiptReference: receiptReference || null,
+        supplierName: supplierName || null,
         receivedDate,
         locationId,
         status,
         itemCount: items.length,
+        newItemCount: items.filter((item) => !item.itemId).length,
       },
     })
 

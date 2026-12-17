@@ -1,3 +1,5 @@
+import type { Permission } from './rbac'
+
 export type RecordStatus = 'active' | 'inactive'
 export type UserStatus = 'active' | 'inactive' | 'locked'
 export type LocationType = 'warehouse' | 'store' | 'storage_location'
@@ -12,7 +14,7 @@ export type RequestStatus =
   | 'cancelled'
 export type RequestUrgency = 'normal' | 'urgent'
 
-export type RoleId =
+export type BuiltinRoleId =
   | 'system_admin'
   | 'asset_management_officer'
   | 'storekeeper'
@@ -21,17 +23,77 @@ export type RoleId =
   | 'employee'
   | 'approving_authority'
   | 'hr_officer'
+  | 'finance_officer'
   | 'internal_auditor'
   | 'it_security'
   // Legacy roles retained so existing accounts keep working until they are migrated.
   | 'facility_management_officer'
   | 'approver'
 
+/** Built-in role ids plus database-defined custom role ids. */
+export type RoleId = BuiltinRoleId | (string & {})
+
+export type RoleType = 'builtin' | 'custom'
+export type RoleStatus = 'active' | 'archived'
+
 export interface Role {
   id: RoleId
   name: string
   description: string
-  permissions: string[]
+  permissions: Permission[]
+  roleType: RoleType
+  status: RoleStatus
+  version: number
+  createdBy: string | null
+  updatedBy: string | null
+  archivedBy: string | null
+  archivedAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export type RoleChangeRequestType = 'role_create' | 'role_edit' | 'user_role_assign' | 'role_archive'
+export type RoleChangeRequestStatus = 'pending' | 'approved' | 'rejected' | 'withdrawn'
+
+export interface RoleStateSnapshot {
+  name?: string
+  description?: string
+  permissions?: string[]
+  roleType?: RoleType
+  status?: RoleStatus
+  version?: number
+}
+
+export interface UserRoleStateSnapshot {
+  userId: string
+  roleId: RoleId
+  roleName?: string
+  roleVersion?: number
+  userUpdatedAt?: string
+}
+
+export interface RoleChangeRequest {
+  id: string
+  requestType: RoleChangeRequestType
+  status: RoleChangeRequestStatus
+  targetRoleId: string | null
+  targetRoleName: string | null
+  targetRoleStatus: RoleStatus | null
+  targetUserId: string | null
+  targetUserName: string | null
+  targetUserStatus: UserStatus | null
+  requestedBy: string
+  requestedByName: string
+  requestedAt: string
+  businessReason: string
+  previousState: RoleStateSnapshot | UserRoleStateSnapshot | null
+  proposedState: RoleStateSnapshot | UserRoleStateSnapshot | null
+  baseVersion: number | null
+  decidedBy: string | null
+  decidedByName: string | null
+  decidedAt: string | null
+  decisionComment: string | null
+  appliedAt: string | null
 }
 
 export interface Branch {
@@ -216,6 +278,8 @@ export interface AuditLog {
   action: string
   entityType: string
   entityId: string | null
+  requestId: string | null
+  reason: string | null
   oldValue: unknown
   newValue: unknown
   ipAddress: string | null
@@ -327,7 +391,10 @@ export interface GoodsReceivingVoucher {
   id: string
   grvNumber: string
   receiptId: string | null
-  receiptNumber?: string
+  receiptReference?: string | null
+  receiptNumber?: string | null
+  supplierId?: string | null
+  supplierName?: string | null
   receivedDate: string
   locationId: string
   locationName?: string
@@ -348,6 +415,7 @@ export interface GRVItem {
   itemCode?: string
   itemName?: string
   quantity: number
+  unitOfMeasurement?: string | null
   serialNumbers: string[] | null
   conditionNotes: string | null
 }
@@ -429,7 +497,7 @@ export const SERIAL_NUMBER_STATUS_LABELS: Record<SerialNumberStatus, string> = {
 
 // Stock adjustments and write-offs (Planning & Design 3.6)
 export type AdjustmentDirection = 'increase' | 'decrease'
-export type AdjustmentReason = 'damage' | 'loss' | 'expiry' | 'counting_error' | 'other'
+export type AdjustmentReason = 'damage' | 'loss' | 'expiry' | 'counting_error' | 'disposal' | 'other'
 export type AdjustmentStatus = 'pending' | 'approved' | 'rejected'
 
 export interface StockAdjustment {
@@ -443,6 +511,8 @@ export interface StockAdjustment {
   locationName: string
   branchId: string
   branchName: string
+  returnId: string | null
+  returnReference: string | null
   direction: AdjustmentDirection
   reason: AdjustmentReason
   quantity: number
@@ -455,8 +525,12 @@ export interface StockAdjustment {
   decidedBy: string | null
   decidedByName: string | null
   decidedAt: string | null
+  executedBy: string | null
+  executedByName: string | null
+  executedAt: string | null
   decisionComments: string
   transactionReference: string | null
+  isExecuted: boolean
 }
 
 export const ADJUSTMENT_REASON_LABELS: Record<AdjustmentReason, string> = {
@@ -464,6 +538,7 @@ export const ADJUSTMENT_REASON_LABELS: Record<AdjustmentReason, string> = {
   loss: 'Loss',
   expiry: 'Expiry',
   counting_error: 'Counting error',
+  disposal: 'Disposal / write-off',
   other: 'Other',
 }
 
@@ -473,35 +548,188 @@ export const ADJUSTMENT_STATUS_LABELS: Record<AdjustmentStatus, string> = {
   rejected: 'Rejected',
 }
 
-// Item returns (Planning & Design 3.7)
+// Item returns and the integrated resolution workflow (Planning & Design 3.7)
 export type ReturnReason = 'unused' | 'damaged' | 'resignation' | 'department_transfer' | 'other'
 export type ReturnCondition = 'serviceable' | 'damaged' | 'unserviceable'
 export type ReturnOutcome = 'restock' | 'inspection' | 'repair' | 'disposal'
-export type ReturnStatus = 'restocked' | 'under_inspection' | 'sent_for_repair' | 'proposed_disposal'
+export type ReturnType = 'consumable' | 'fixed_asset'
+export type ReturnStatus =
+  | 'pending_department_approval'
+  | 'returned_for_correction'
+  | 'rejected'
+  | 'approved'
+  | 'received'
+  | 'under_inspection'
+  | 'partially_resolved'
+  | 'restocked'
+  | 'returned_to_store'
+  | 'under_repair'
+  | 'repaired_pending_inspection'
+  | 'proposed_disposal'
+  | 'awaiting_disposal_approval'
+  | 'awaiting_disposal_execution'
+  | 'disposed'
+  | 'closed'
+  | 'cancelled'
+  // Legacy value retained for historical rows.
+  | 'sent_for_repair'
+export type ReturnResolution = 'pending' | 'restocked' | 'returned_to_store' | 'repair' | 'disposal' | 'mixed' | 'closed'
+export type ReturnAction =
+  | 'submitted'
+  | 'approved'
+  | 'rejected'
+  | 'correction_requested'
+  | 'received'
+  | 'inspected'
+  | 'restocked'
+  | 'repair_started'
+  | 'repair_completed'
+  | 'reinspected'
+  | 'disposal_proposed'
+  | 'disposal_submitted'
+  | 'disposal_approved'
+  | 'disposal_rejected'
+  | 'disposal_executed'
+  | 'closed'
+  | 'cancelled'
+  | 'legacy_import'
 
 export interface ItemReturn {
   id: string
   reference: string
+  returnType: ReturnType
+  requestId: string | null
+  givId: string | null
+  givNumber: string | null
+  givItemId: number | null
+  assetId: string | null
+  assetCode: string | null
+  assetName: string | null
+  branchId: string | null
+  branchName: string | null
+  departmentId: string | null
+  departmentName: string | null
+  requestedBy: string | null
+  requestedByName: string | null
+  requestedAt: string | null
   itemId: string
   itemCode: string
   itemName: string
   unitOfMeasurement: string
   locationId: string
   locationName: string
-  branchId: string
-  branchName: string
   quantity: number
+  requestedQuantity: number
+  receivedQuantity: number
+  acceptedQuantity: number
+  restockedQuantity: number
+  repairQuantity: number
+  disposalQuantity: number
+  disposedQuantity: number
   reason: ReturnReason
   condition: ReturnCondition
   outcome: ReturnOutcome
   status: ReturnStatus
+  resolution: ReturnResolution
+  repairId: string | null
+  disposalId: string | null
+  returningUserId: string | null
   returningName: string
-  receivedBy: string
-  receivedByName: string
+  receivedBy: string | null
+  receivedByName: string | null
+  departmentApprovedBy: string | null
+  departmentApprovedByName: string | null
+  departmentApprovedAt: string | null
+  departmentComments: string | null
   evidenceReference: string | null
   inspectionNotes: string | null
   returnedAt: string
+  receivedAt: string | null
+  inspectionDate: string | null
+  inspectorUserId: string | null
+  inspectorName: string | null
+  damageDescription: string | null
+  recommendedAction: string | null
+  inspectionEvidenceReference: string | null
   transactionReference: string | null
+  closedBy: string | null
+  closedByName: string | null
+  closedAt: string | null
+  legacyRecord: boolean
+  createdAt: string
+}
+
+export interface ReturnStatusHistory {
+  id: string
+  returnId: string
+  fromStatus: string | null
+  toStatus: string
+  action: string
+  actorUserId: string | null
+  actorName: string | null
+  reason: string | null
+  notes: string | null
+  createdAt: string
+}
+
+export interface ReturnInspection {
+  id: string
+  returnId: string
+  inspectionDate: string
+  inspectorUserId: string
+  inspectorName: string
+  conditionStatus: AssetCondition
+  damageDescription: string | null
+  notes: string | null
+  recommendedAction: 'restock' | 'repair' | 'disposal' | 'asset_return' | 'mixed'
+  serviceableQuantity: number
+  repairQuantity: number
+  disposalQuantity: number
+  evidenceReference: string | null
+  createdAt: string
+}
+
+export type ReturnRepairStatus =
+  | 'awaiting_repair'
+  | 'sent_for_repair'
+  | 'under_repair'
+  | 'completed'
+  | 'returned_from_repair'
+  | 're_inspection_required'
+  | 'failed'
+  | 'cancelled'
+
+export interface ReturnRepair {
+  id: string
+  reference: string
+  returnId: string
+  returnReference?: string
+  itemId: string | null
+  assetId: string | null
+  vendor: string | null
+  description: string
+  startDate: string | null
+  expectedCompletion: string | null
+  actualCompletion: string | null
+  cost: number
+  status: ReturnRepairStatus
+  completionNotes: string | null
+  evidenceReference: string | null
+  createdBy: string
+  createdByName?: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ReturnRepairHistory {
+  id: string
+  repairId: string
+  fromStatus: string | null
+  toStatus: string
+  actorUserId: string
+  actorName?: string | null
+  notes: string | null
+  createdAt: string
 }
 
 export const RETURN_REASON_LABELS: Record<ReturnReason, string> = {
@@ -526,10 +754,50 @@ export const RETURN_OUTCOME_LABELS: Record<ReturnOutcome, string> = {
 }
 
 export const RETURN_STATUS_LABELS: Record<ReturnStatus, string> = {
-  restocked: 'Returned to stock',
+  pending_department_approval: 'Awaiting Department Head',
+  returned_for_correction: 'Returned for correction',
+  rejected: 'Rejected',
+  approved: 'Approved — awaiting Storekeeper receipt',
+  received: 'Received by Storekeeper',
   under_inspection: 'Under inspection',
+  partially_resolved: 'Partially resolved',
+  restocked: 'Returned to stock',
+  returned_to_store: 'Returned to store',
+  under_repair: 'Under repair',
+  repaired_pending_inspection: 'Repaired — awaiting reinspection',
+  proposed_disposal: 'Disposal proposed',
+  awaiting_disposal_approval: 'Awaiting disposal approval',
+  awaiting_disposal_execution: 'Approved — awaiting disposal execution',
+  disposed: 'Disposed',
+  closed: 'Closed',
+  cancelled: 'Cancelled',
+  sent_for_repair: 'Sent for repair (legacy)',
+}
+
+export const RETURN_TYPE_LABELS: Record<ReturnType, string> = {
+  consumable: 'Consumable',
+  fixed_asset: 'Fixed asset',
+}
+
+export const RETURN_RESOLUTION_LABELS: Record<ReturnResolution, string> = {
+  pending: 'Pending resolution',
+  restocked: 'Restocked',
+  returned_to_store: 'Returned to store',
+  repair: 'Repair',
+  disposal: 'Disposal',
+  mixed: 'Mixed',
+  closed: 'Closed',
+}
+
+export const RETURN_REPAIR_STATUS_LABELS: Record<ReturnRepairStatus, string> = {
+  awaiting_repair: 'Awaiting repair',
   sent_for_repair: 'Sent for repair',
-  proposed_disposal: 'Proposed for disposal',
+  under_repair: 'Under repair',
+  completed: 'Repair completed',
+  returned_from_repair: 'Returned from repair',
+  re_inspection_required: 'Reinspection required',
+  failed: 'Repair failed',
+  cancelled: 'Cancelled',
 }
 
 // In-app notifications (Planning & Design 3.3, 3.4, 3.5)
@@ -552,9 +820,12 @@ export type AssetStatus =
   | 'assigned'
   | 'transfer_pending'
   | 'under_maintenance'
+  | 'pending_inspection'
+  | 'pending_disposal'
   | 'reported_missing'
   | 'written_off_lost'
   | 'disposed'
+  | 'pending_acknowledgement'
 
 export interface FixedAsset {
   id: string
@@ -580,6 +851,15 @@ export interface FixedAsset {
   locationName: string | null
   custodianUserId: string | null
   custodianName: string | null
+  custodyAssignedBy: string | null
+  custodyAssignedByName: string | null
+  custodyAssignedAt: string | null
+  custodyAssignmentReason: string | null
+  custodyAssignmentReference: string | null
+  custodyAcknowledgedBy: string | null
+  custodyAcknowledgedByName: string | null
+  custodyAcknowledgedAt: string | null
+  custodyAcknowledgementReference: string | null
   notes: string | null
   createdBy: string
   createdByName: string
@@ -734,6 +1014,8 @@ export interface AssetDisposal {
   assetId: string
   assetCode: string
   assetName: string
+  returnId: string | null
+  returnReference: string | null
   reason: string
   conditionNotes: string | null
   inspectionResults: string | null
@@ -751,6 +1033,12 @@ export interface AssetDisposal {
   disposedByName: string | null
   disposedAt: string | null
   evidenceReference: string | null
+  proceedsAmount: number
+  disposalCosts: number
+  netBookValue: number | null
+  gainLoss: number | null
+  financialStatus: 'pending' | 'subledger_posted' | 'not_capitalized'
+  journalReference: string | null
   createdAt: string
   updatedAt: string
 }
@@ -848,11 +1136,17 @@ export interface ClearanceItem {
   itemId: string | null
   itemCode: string | null
   itemName: string | null
+  sourceType: 'giv' | 'asset' | null
+  givItemId: number | null
+  givNumber: string | null
   expectedQuantity: number
   returnedQuantity: number
   decision: 'pending' | 'retained' | 'returned'
   status: 'outstanding' | 'returned' | 'retained'
+  resolutionStatus: 'outstanding' | 'in_progress' | 'resolved' | 'retained'
+  blockedReason: string | null
   returnId: string | null
+  returnReference: string | null
   notes: string | null
   updatedAt: string
 }
@@ -892,9 +1186,12 @@ export const ASSET_STATUS_LABELS: Record<AssetStatus, string> = {
   assigned: 'Assigned to custodian',
   transfer_pending: 'Transfer pending',
   under_maintenance: 'Under maintenance',
+  pending_inspection: 'Pending inspection',
+  pending_disposal: 'Pending disposal',
   reported_missing: 'Reported missing',
   written_off_lost: 'Written off — lost',
   disposed: 'Disposed',
+  pending_acknowledgement: 'Pending employee acknowledgement',
 }
 
 export const ASSET_TRANSFER_STATUS_LABELS: Record<AssetTransferStatus, string> = {
@@ -982,4 +1279,252 @@ export const CLEARANCE_STATUS_LABELS: Record<ClearanceStatus, string> = {
   cleared: 'Cleared',
   not_cleared: 'Not cleared',
   completed: 'Completed',
+}
+
+export const CLEARANCE_RESOLUTION_LABELS: Record<ClearanceItem['resolutionStatus'], string> = {
+  outstanding: 'Outstanding',
+  in_progress: 'In progress',
+  resolved: 'Resolved',
+  retained: 'Retained',
+}
+
+// ---------------------------------------------------------------------------
+// Financial asset subledger (no general-ledger integration is assumed)
+// ---------------------------------------------------------------------------
+
+export type FinanceMethod = 'straight_line' | 'declining_balance'
+export type FinancePolicyStatus = 'draft' | 'active' | 'retired'
+export type FinanceFrequency = 'monthly' | 'quarterly' | 'annual'
+export type FinanceStartConvention = 'same_month' | 'next_month'
+export type FinancialTransactionType =
+  | 'CAPITALIZATION'
+  | 'DEPRECIATION'
+  | 'REVALUATION'
+  | 'IMPAIRMENT'
+  | 'DISPOSAL'
+  | 'REVERSAL'
+  | 'CORRECTION'
+export type GlStatus = 'unposted' | 'exported' | 'posted'
+export type ValuationStatus = 'pending' | 'approved' | 'rejected'
+
+export interface FinancePolicy {
+  id: string
+  name: string
+  category: string | null
+  method: FinanceMethod
+  usefulLifeMonths: number
+  residualPercent: number
+  annualRate: number | null
+  startConvention: FinanceStartConvention
+  frequency: FinanceFrequency
+  capitalizationThreshold: number
+  switchToStraightLine: boolean
+  status: FinancePolicyStatus
+  demo: boolean
+  preparedBy: string
+  preparedByName: string
+  approvedBy: string | null
+  approvedByName: string | null
+  approvedAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface AssetFinancialProfile {
+  assetId: string
+  assetCode: string
+  assetName: string
+  policyId: string
+  policyName: string
+  capitalizationDate: string
+  capitalizedCost: number
+  usefulLifeMonths: number
+  residualValue: number
+  method: FinanceMethod
+  annualRate: number | null
+  depreciationStartDate: string
+  sourceType: string
+  sourceId: string | null
+  status: 'active' | 'fully_depreciated' | 'disposed' | 'pending_policy'
+  accumulatedDepreciation: number
+  netBookValue: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface FinancialPeriod {
+  id: string
+  periodStart: string
+  periodEnd: string
+  label: string
+  status: 'open' | 'locked'
+  lockedBy: string | null
+  lockedByName: string | null
+  lockedAt: string | null
+  createdAt: string
+}
+
+export interface DepreciationRun {
+  id: string
+  reference: string
+  policyId: string
+  policyName: string
+  periodStart: string
+  periodEnd: string
+  status: 'draft' | 'posted' | 'reversed'
+  totalAmount: number
+  entryCount: number
+  preparedBy: string
+  preparedByName: string
+  preparedAt: string
+  postedBy: string | null
+  postedByName: string | null
+  postedAt: string | null
+  reversedBy: string | null
+  reversedAt: string | null
+  notes: string | null
+  createdAt: string
+}
+
+export interface DepreciationEntry {
+  id: string
+  runId: string
+  assetId: string
+  assetCode: string
+  assetName: string
+  periodStart: string
+  periodEnd: string
+  openingNbv: number
+  depreciationAmount: number
+  accumulatedAfter: number
+  nbvAfter: number
+  createdAt: string
+}
+
+export interface AssetRevaluation {
+  id: string
+  assetId: string
+  assetCode: string
+  assetName: string
+  valuationDate: string
+  previousCarrying: number
+  newValue: number
+  adjustment: number
+  reason: string
+  evidenceReference: string | null
+  status: ValuationStatus
+  requestedBy: string
+  requestedByName: string
+  requestedAt: string
+  approvedBy: string | null
+  approvedByName: string | null
+  approvedAt: string | null
+  decisionComments: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface AssetImpairment {
+  id: string
+  assetId: string
+  assetCode: string
+  assetName: string
+  assessmentDate: string
+  previousCarrying: number
+  impairmentAmount: number
+  revisedCarrying: number
+  reason: string
+  evidenceReference: string | null
+  status: ValuationStatus
+  requestedBy: string
+  requestedByName: string
+  requestedAt: string
+  approvedBy: string | null
+  approvedByName: string | null
+  approvedAt: string | null
+  decisionComments: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface AssetFinancialTransaction {
+  id: string
+  assetId: string
+  assetCode: string
+  assetName: string
+  transactionType: FinancialTransactionType
+  amount: number
+  effectiveDate: string
+  sourceType: string
+  sourceId: string
+  description: string
+  reversalOfTransactionId: string | null
+  glStatus: GlStatus
+  journalReference: string | null
+  createdBy: string
+  createdByName: string
+  createdAt: string
+}
+
+export interface AssetFinanceSummary {
+  assetId: string
+  assetCode: string
+  assetName: string
+  category: string
+  acquisitionCost: number
+  accumulatedDepreciation: number
+  netBookValue: number
+  capitalized: boolean
+  policyName: string | null
+  status: string
+}
+
+export const FINANCE_METHOD_LABELS: Record<FinanceMethod, string> = {
+  straight_line: 'Straight line',
+  declining_balance: 'Declining balance',
+}
+
+export const FINANCE_POLICY_STATUS_LABELS: Record<FinancePolicyStatus, string> = {
+  draft: 'Draft — not usable',
+  active: 'Active — approved',
+  retired: 'Retired',
+}
+
+export const FINANCE_FREQUENCY_LABELS: Record<FinanceFrequency, string> = {
+  monthly: 'Monthly',
+  quarterly: 'Quarterly',
+  annual: 'Annual',
+}
+
+export const FINANCE_START_CONVENTION_LABELS: Record<FinanceStartConvention, string> = {
+  same_month: 'Start in the acquisition month',
+  next_month: 'Start the following month',
+}
+
+export const VALUATION_STATUS_LABELS: Record<ValuationStatus, string> = {
+  pending: 'Awaiting Approving Authority',
+  approved: 'Approved',
+  rejected: 'Rejected',
+}
+
+export const GL_STATUS_LABELS: Record<GlStatus, string> = {
+  unposted: 'Unposted journal',
+  exported: 'Exported (not posted to GL)',
+  posted: 'Posted',
+}
+
+export const FINANCIAL_TRANSACTION_LABELS: Record<FinancialTransactionType, string> = {
+  CAPITALIZATION: 'Capitalization',
+  DEPRECIATION: 'Depreciation',
+  REVALUATION: 'Revaluation',
+  IMPAIRMENT: 'Impairment',
+  DISPOSAL: 'Disposal',
+  REVERSAL: 'Reversal',
+  CORRECTION: 'Correction',
+}
+
+export const DEPRECIATION_RUN_STATUS_LABELS: Record<DepreciationRun['status'], string> = {
+  draft: 'Draft',
+  posted: 'Posted',
+  reversed: 'Reversed',
 }

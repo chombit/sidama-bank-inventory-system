@@ -4,6 +4,7 @@ import { writeAudit } from './audit'
 import { newId, now, sql, sqlOne, transaction } from './db'
 import { notifyUsers } from './notifications'
 import type { SessionContext } from './session'
+import { findRole } from './roles'
 
 const DELEGATION_COLS = (t = 'd') =>
   `${t}.id, ${t}.delegator_user_id AS \`delegatorUserId\`, du.full_name AS \`delegatorName\`,
@@ -47,7 +48,6 @@ export function delegationUserOptions() {
 
 export class DelegationError extends Error {}
 
-const APPROVAL_ROLES = ['department_head', 'branch_manager', 'approving_authority', 'approver']
 
 /** True when the user currently holds any active approval delegation. */
 export async function hasActiveApprovalDelegation(userId: string) {
@@ -76,19 +76,20 @@ export async function activeDelegationFor(
   delegateUserId: string,
   level: 1 | 2,
 ) {
-  const roles = level === 2 ? ['approving_authority'] : ['department_head', 'branch_manager', 'approver']
-  const slots = roles.map((_, index) => `$${index + 2}`).join(', ')
   return tx.queryOne<ActiveDelegation>(
     `SELECT d.delegator_user_id AS \`delegatorUserId\`, u.role_id AS \`delegatorRole\`,
             u.branch_id AS \`delegatorBranchId\`, u.department_id AS \`delegatorDepartmentId\`
      FROM delegations d
      JOIN users u ON u.id = d.delegator_user_id
+     JOIN roles r ON r.id = u.role_id
      WHERE d.delegate_user_id = $1 AND d.status = 'active'
        AND d.starts_on <= CURRENT_DATE AND d.ends_on >= CURRENT_DATE
-       AND u.status = 'active' AND u.role_id IN (${slots})
+       AND u.status = 'active' AND r.status = 'active'
+       AND JSON_CONTAINS(r.permissions, $2)
+       AND ${level === 2 ? "JSON_CONTAINS(r.permissions, $3)" : "NOT JSON_CONTAINS(r.permissions, $3)"}
      ORDER BY d.starts_on DESC, d.created_at DESC
      LIMIT 1`,
-    [delegateUserId, ...roles],
+    [delegateUserId, JSON.stringify('requests.approve'), JSON.stringify('scope.all_branches')],
   )
 }
 
@@ -111,7 +112,8 @@ export async function createDelegation(
       [input.delegatorUserId],
     )
     if (!delegator || delegator.status !== 'active') throw new DelegationError('Select an active delegator.')
-    if (!APPROVAL_ROLES.includes(delegator.roleId)) {
+    const delegatorRole = await findRole(delegator.roleId)
+    if (!delegatorRole?.permissions.includes('requests.approve')) {
       throw new DelegationError('Approval authority can only be delegated by a Department Head, Branch Manager or Approving Authority.')
     }
     const delegate = await tx.queryOne<{ id: string; fullName: string; status: string }>(

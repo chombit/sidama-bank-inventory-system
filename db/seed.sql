@@ -1,16 +1,16 @@
 -- Seed data for Sidama Bank IAMS (MySQL 8+)
--- Demo password for every account: Sidama@2026
+-- Demo password for every account: ***REMOVED***
 -- Run after db/schema.sql
 
 SET NAMES utf8mb4;
 
 INSERT INTO roles (id, name, description, permissions) VALUES
 ('system_admin', 'System Administrator', 'Configures the system, users and master data. Cannot approve requests or execute stock and asset transactions.',
-  JSON_ARRAY('dashboard.view','branches.view','branches.manage','departments.view','departments.manage','locations.view','locations.manage','users.view','users.manage','users.unlock','items.view','items.manage','stock.view','roles.view','audit.view','requests.view','suppliers.view','suppliers.manage','purchases.view','grv.view','giv.view','serials.view','assets.view','adjustments.view','returns.view','reports.view','notifications.view','delegations.manage','scope.all_branches')),
+  JSON_ARRAY('dashboard.view','branches.view','branches.manage','departments.view','departments.manage','locations.view','locations.manage','users.view','users.manage','users.unlock','items.view','items.manage','stock.view','roles.view','audit.view','requests.view','grv.view','giv.view','serials.view','assets.view','adjustments.view','returns.view','reports.view','notifications.view','delegations.manage','scope.all_branches')),
 ('asset_management_officer', 'Asset Management Officer', 'Maintains the catalogue, receives goods and manages the fixed asset register, custody, maintenance and disposal.',
-  JSON_ARRAY('dashboard.view','branches.view','departments.view','locations.view','locations.manage','items.view','items.manage','stock.view','requests.view','requests.fulfill','suppliers.view','suppliers.manage','purchases.view','purchases.manage','grv.view','grv.manage','giv.view','giv.manage','serials.view','serials.manage','assets.view','assets.manage','assets.assign','assets.transfer','assets.maintenance','assets.dispose','assets.verify','adjustments.view','adjustments.manage','returns.view','returns.manage','clearance.view','clearance.manage','reports.view','reports.export','notifications.view','scope.all_branches')),
+  JSON_ARRAY('dashboard.view','branches.view','departments.view','locations.view','locations.manage','items.view','items.manage','stock.view','requests.view','requests.fulfill','grv.view','grv.manage','giv.view','giv.manage','serials.view','serials.manage','assets.view','assets.manage','assets.assign','assets.transfer','assets.maintenance','assets.dispose','assets.verify','adjustments.view','adjustments.manage','returns.view','returns.manage','clearance.view','clearance.manage','reports.view','reports.export','notifications.view','scope.all_branches')),
 ('storekeeper', 'Store Officer', 'Custodian of assigned stores; issues approved consumables and records receiving, returns and adjustments in own custody.',
-  JSON_ARRAY('dashboard.view','locations.view','items.view','stock.view','requests.view','requests.fulfill','suppliers.view','purchases.view','grv.view','grv.manage','giv.view','giv.manage','serials.view','adjustments.view','adjustments.manage','returns.view','returns.manage','reports.view','notifications.view','scope.own_locations')),
+  JSON_ARRAY('dashboard.view','locations.view','items.view','stock.view','requests.view','requests.fulfill','grv.view','grv.manage','giv.view','giv.manage','serials.view','adjustments.view','adjustments.manage','returns.view','returns.manage','reports.view','notifications.view','scope.own_locations')),
 ('branch_manager', 'Branch Manager', 'Oversees departments, staff, stock and first-level approvals within own branch.',
   JSON_ARRAY('dashboard.view','departments.view','departments.manage','locations.view','users.view','items.view','stock.view','requests.view','requests.create','requests.approve','assets.view','clearance.view','adjustments.view','returns.view','reports.view','notifications.view')),
 ('department_head', 'Department Head', 'Views departmental staff and performs first-level review of requests.',
@@ -18,15 +18,15 @@ INSERT INTO roles (id, name, description, permissions) VALUES
 ('employee', 'Department Employee', 'Browses the item catalogue and raises item requests for their department.',
   JSON_ARRAY('dashboard.view','items.view','requests.view','requests.create','notifications.view')),
 ('approving_authority', 'Approving Authority', 'Provides final approval for fixed assets and high-value requests. Cannot approve a request they raised.',
-  JSON_ARRAY('dashboard.view','branches.view','departments.view','locations.view','items.view','stock.view','requests.view','requests.approve','purchases.view','grv.view','assets.view','adjustments.view','adjustments.approve','returns.view','reports.view','reports.export','notifications.view','scope.all_branches')),
+  JSON_ARRAY('dashboard.view','branches.view','departments.view','locations.view','items.view','stock.view','requests.view','requests.approve','grv.view','assets.view','adjustments.view','adjustments.approve','returns.view','reports.view','reports.export','notifications.view','scope.all_branches')),
 ('hr_officer', 'HR Officer', 'Confirms employee return of assets and stock, and processes department and exit clearance cases.',
   JSON_ARRAY('dashboard.view','departments.view','users.view','items.view','stock.view','requests.view','assets.view','clearance.view','clearance.manage','reports.view','reports.export','notifications.view','scope.all_branches')),
 ('internal_auditor', 'Internal Auditor', 'Read-only access to all records, transactions, reports and the audit trail.',
-  JSON_ARRAY('dashboard.view','branches.view','departments.view','locations.view','users.view','items.view','stock.view','roles.view','audit.view','requests.view','suppliers.view','purchases.view','grv.view','giv.view','serials.view','assets.view','adjustments.view','returns.view','clearance.view','reports.view','reports.export','notifications.view','scope.all_branches')),
+  JSON_ARRAY('dashboard.view','branches.view','departments.view','locations.view','users.view','items.view','stock.view','roles.view','audit.view','requests.view','grv.view','giv.view','serials.view','assets.view','adjustments.view','returns.view','clearance.view','reports.view','reports.export','notifications.view','scope.all_branches')),
 ('it_security', 'IT Security', 'Monitors access, unlocks accounts and reviews the audit trail.',
   JSON_ARRAY('dashboard.view','branches.view','users.view','users.unlock','roles.view','audit.view','notifications.view','scope.all_branches')),
 ('facility_management_officer', 'Facility Management Officer (legacy)', 'Legacy role retained for existing accounts. New accounts should use Asset Management Officer or Approving Authority. Cannot approve requests.',
-  JSON_ARRAY('dashboard.view','branches.view','departments.view','locations.view','locations.manage','users.view','items.view','items.manage','stock.view','requests.view','requests.fulfill','suppliers.view','suppliers.manage','purchases.view','purchases.manage','grv.view','grv.manage','giv.view','giv.manage','serials.view','serials.manage','assets.view','assets.manage','adjustments.view','returns.view','reports.view','notifications.view','scope.all_branches')),
+  JSON_ARRAY('dashboard.view','branches.view','departments.view','locations.view','locations.manage','users.view','items.view','items.manage','stock.view','requests.view','requests.fulfill','grv.view','grv.manage','giv.view','giv.manage','serials.view','serials.manage','assets.view','assets.manage','adjustments.view','returns.view','reports.view','notifications.view','scope.all_branches')),
 ('approver', 'Approver (legacy)', 'Legacy first-level approver retained for existing accounts. New accounts should use Department Head, Branch Manager or Approving Authority.',
   JSON_ARRAY('dashboard.view','items.view','stock.view','requests.view','requests.approve','notifications.view'));
 
@@ -50,7 +50,7 @@ INSERT INTO departments (id, name, branch_id) VALUES
 ('dp_alw_ops', 'Branch Operations', 'br_alw'),
 ('dp_dla_ops', 'Branch Operations', 'br_dla');
 
--- scrypt hash of "Sidama@2026" (identical for every demo account)
+-- scrypt hash of "***REMOVED***" (identical for every demo account)
 INSERT INTO users (id, full_name, username, email, password_hash, role_id, branch_id, department_id, status) VALUES
 ('u_admin', 'Tadesse Bekele', 'admin', 'admin@sidamabank.et', 'scrypt$5b1d4a0f7c3e9a2b6d8f1e4c7a9b2d3e$23ab57e9ff2fac0d76ab672947100f86f2c5ca5fde6bc11552a402ca206a97aa744e26c9a5b6127a9d9cc646a40a9b6d5aa8be96837c012ba32abc2bf4c8cbf1', 'system_admin', 'br_ho', 'dp_it', 'active'),
 ('u_fmo', 'Meron Hailu', 'fm.officer', 'fm.officer@sidamabank.et', 'scrypt$5b1d4a0f7c3e9a2b6d8f1e4c7a9b2d3e$23ab57e9ff2fac0d76ab672947100f86f2c5ca5fde6bc11552a402ca206a97aa744e26c9a5b6127a9d9cc646a40a9b6d5aa8be96837c012ba32abc2bf4c8cbf1', 'facility_management_officer', 'br_ho', 'dp_fm', 'active'),
@@ -60,6 +60,7 @@ INSERT INTO users (id, full_name, username, email, password_hash, role_id, branc
 ('u_store_ho', 'Dawit Alemu', 'store.ho', 'store.ho@sidamabank.et', 'scrypt$5b1d4a0f7c3e9a2b6d8f1e4c7a9b2d3e$23ab57e9ff2fac0d76ab672947100f86f2c5ca5fde6bc11552a402ca206a97aa744e26c9a5b6127a9d9cc646a40a9b6d5aa8be96837c012ba32abc2bf4c8cbf1', 'storekeeper', 'br_ho', 'dp_fm', 'active'),
 ('u_store_hws', 'Selamawit Desta', 'store.hws', 'store.hws@sidamabank.et', 'scrypt$5b1d4a0f7c3e9a2b6d8f1e4c7a9b2d3e$23ab57e9ff2fac0d76ab672947100f86f2c5ca5fde6bc11552a402ca206a97aa744e26c9a5b6127a9d9cc646a40a9b6d5aa8be96837c012ba32abc2bf4c8cbf1', 'storekeeper', 'br_hws', 'dp_hws_ops', 'active'),
 ('u_bm_hws', 'Getachew Tilahun', 'manager.hws', 'manager.hws@sidamabank.et', 'scrypt$5b1d4a0f7c3e9a2b6d8f1e4c7a9b2d3e$23ab57e9ff2fac0d76ab672947100f86f2c5ca5fde6bc11552a402ca206a97aa744e26c9a5b6127a9d9cc646a40a9b6d5aa8be96837c012ba32abc2bf4c8cbf1', 'branch_manager', 'br_hws', 'dp_hws_ops', 'active'),
+('u_dh_hws', 'Mekdes Tadesse', 'department.head', 'department.head@sidamabank.et', 'scrypt$aca2c1668d74293dfbd7040c52d59fe2$56a39748a81c0db7068c7651fd0e8e486b3ca260be605390431785f82bed0f685284980639ac427400afde5d8b722c54ac5f13f9777d600c6c81970a0caf6cbe', 'department_head', 'br_hws', 'dp_hws_cs', 'active'),
 ('u_bm_yrg', 'Almaz Tesfaye', 'manager.yrg', 'manager.yrg@sidamabank.et', 'scrypt$5b1d4a0f7c3e9a2b6d8f1e4c7a9b2d3e$23ab57e9ff2fac0d76ab672947100f86f2c5ca5fde6bc11552a402ca206a97aa744e26c9a5b6127a9d9cc646a40a9b6d5aa8be96837c012ba32abc2bf4c8cbf1', 'branch_manager', 'br_yrg', 'dp_yrg_ops', 'active'),
 ('u_dh_fin', 'Yonas Girma', 'head.finance', 'head.finance@sidamabank.et', 'scrypt$5b1d4a0f7c3e9a2b6d8f1e4c7a9b2d3e$23ab57e9ff2fac0d76ab672947100f86f2c5ca5fde6bc11552a402ca206a97aa744e26c9a5b6127a9d9cc646a40a9b6d5aa8be96837c012ba32abc2bf4c8cbf1', 'department_head', 'br_ho', 'dp_fin', 'active'),
 ('u_emp', 'Hanna Wolde', 'employee.hws', 'employee.hws@sidamabank.et', 'scrypt$5b1d4a0f7c3e9a2b6d8f1e4c7a9b2d3e$23ab57e9ff2fac0d76ab672947100f86f2c5ca5fde6bc11552a402ca206a97aa744e26c9a5b6127a9d9cc646a40a9b6d5aa8be96837c012ba32abc2bf4c8cbf1', 'employee', 'br_hws', 'dp_hws_cs', 'active'),

@@ -9,6 +9,7 @@ export interface GRV {
   id: string
   grvNumber: string
   receiptId: string | null
+  receiptReference: string | null
   receivedDate: string
   locationId: string
   receivedBy: string
@@ -58,6 +59,7 @@ export interface GRVFilters {
 
 const GRV_COLS = (t = 'g') =>
   `${t}.id, ${t}.grv_number AS \`grvNumber\`, ${t}.receipt_id AS \`receiptId\`,
+   ${t}.receipt_reference AS \`receiptReference\`,
    ${t}.received_date AS \`receivedDate\`, ${t}.location_id AS \`locationId\`,
    ${t}.received_by AS \`receivedBy\`, ${t}.inspected_by AS \`inspectedBy\`,
    ${t}.inspection_notes AS \`inspectionNotes\`, ${t}.status,
@@ -65,9 +67,9 @@ const GRV_COLS = (t = 'g') =>
    received_user.full_name AS \`receivedByName\`,
    inspected_user.full_name AS \`inspectedByName\`,
    l.name AS \`locationName\`,
-   pr.receipt_number AS \`receiptNumber\`,
-   pr.supplier_id AS \`supplierId\`,
-   s.name AS \`supplierName\``
+   COALESCE(pr.receipt_number, ${t}.receipt_reference) AS \`receiptNumber\`,
+   COALESCE(${t}.supplier_id, pr.supplier_id) AS \`supplierId\`,
+   COALESCE(${t}.supplier_name, s.name) AS \`supplierName\``
 
 const GRV_JOINS = `
   LEFT JOIN users received_user ON received_user.id = g.received_by
@@ -78,10 +80,10 @@ const GRV_JOINS = `
 
 const GRV_ITEM_COLS = (t = 'gli') =>
   `${t}.id, ${t}.grv_id AS \`grvId\`, ${t}.item_id AS \`itemId\`,
-   ${t}.quantity, ${t}.serial_numbers AS \`serialNumbers\`,
+   ${t}.quantity, COALESCE(${t}.unit_of_measurement, i.unit_of_measurement) AS \`unitOfMeasurement\`,
+   ${t}.serial_numbers AS \`serialNumbers\`,
    ${t}.condition_notes AS \`conditionNotes\`,
    i.item_code AS \`itemCode\`, i.name AS \`itemName\`,
-   i.unit_of_measurement AS \`unitOfMeasurement\`,
    (SELECT pri.unit_price FROM purchase_receipt_items pri
     WHERE pri.receipt_id = $2 AND pri.item_id = ${t}.item_id
     LIMIT 1) AS \`unitPrice\``
@@ -116,7 +118,9 @@ export async function listGRVs(filters: GRVFilters = {}): Promise<GRV[]> {
   let n = 1
 
   if (filters.search) {
-    query += ` AND (g.grv_number LIKE $${n} OR pr.receipt_number LIKE $${n} OR s.name LIKE $${n} OR received_user.full_name LIKE $${n})`
+    query += ` AND (g.grv_number LIKE $${n} OR pr.receipt_number LIKE $${n}
+      OR g.receipt_reference LIKE $${n} OR s.name LIKE $${n} OR g.supplier_name LIKE $${n}
+      OR received_user.full_name LIKE $${n})`
     params.push(`%${filters.search}%`)
     n++
   }
@@ -138,8 +142,9 @@ export async function listGRVs(filters: GRVFilters = {}): Promise<GRV[]> {
     params.push(filters.locationId)
   }
   if (filters.supplierId) {
-    query += ` AND pr.supplier_id = $${n++}`
-    params.push(filters.supplierId)
+    query += ` AND (g.supplier_id = $${n} OR pr.supplier_id = $${n + 1})`
+    params.push(filters.supplierId, filters.supplierId)
+    n += 2
   }
   if (filters.dateFrom) {
     query += ` AND g.received_date >= $${n++}`
@@ -185,64 +190,247 @@ export async function findGRV(id: string): Promise<GRVWithItems | null> {
   return { ...grv, totalItems: Number(grv.totalItems) || items.length, items }
 }
 
-export async function createGRV(data: {
+export interface NewGRVItemDetails {
+  description?: string | null
+  category?: string | null
+  itemType?: 'consumable' | 'fixed_asset'
+  hasSerialNumbers?: boolean
+}
+
+export interface GRVLineInput {
+  itemId?: string | null
+  itemName?: string | null
+  quantity: number
+  unitOfMeasurement?: string | null
+  serialNumbers?: string[] | null
+  conditionNotes?: string | null
+  newItem?: NewGRVItemDetails | null
+}
+
+export interface CreateGRVInput {
   receiptId?: string | null
+  receiptReference?: string | null
+  supplierName?: string | null
   receivedDate: string
   receivedBy: string
   locationId: string
   inspectedBy?: string | null
   inspectionNotes?: string | null
   status: GRVRecordStatus
-  items: {
-    itemId: string
-    quantity: number
-    serialNumbers?: string[] | null
-    conditionNotes?: string | null
-  }[]
-}): Promise<string> {
+  items: GRVLineInput[]
+  /** New items may only be registered by callers holding items.manage. */
+  allowNewItems?: boolean
+}
+
+interface ResolvedItem {
+  id: string
+  unitOfMeasurement: string
+}
+
+/**
+ * Resolve a typed/selected line to a catalogue item. Existing items keep their
+ * id; an unknown name is deduplicated case-insensitively and, only when the
+ * caller is allowed, registered once inside the GRV transaction.
+ */
+async function resolveLineItem(
+  tx: SqlRunner,
+  line: GRVLineInput,
+  allowNewItems: boolean,
+): Promise<ResolvedItem> {
+  const selectedId = line.itemId?.trim()
+  if (selectedId) {
+    const existing = await tx.queryOne<{
+      id: string
+      itemCode: string
+      unitOfMeasurement: string
+      status: string
+    }>(
+      `SELECT id, item_code AS \`itemCode\`, unit_of_measurement AS \`unitOfMeasurement\`, status
+       FROM items WHERE id = $1`,
+      [selectedId],
+    )
+    if (!existing) throw new Error('One of the selected items no longer exists.')
+    if (existing.status !== 'active') {
+      throw new Error(`Item ${existing.itemCode} is inactive and cannot be received.`)
+    }
+    return { id: existing.id, unitOfMeasurement: existing.unitOfMeasurement }
+  }
+
+  const name = line.itemName?.trim()
+  if (!name) throw new Error('Each line must have a selected item or a new item name.')
+  if (name.length > 180) throw new Error('Item names cannot exceed 180 characters.')
+
+  const matches = await tx.query<{
+    id: string
+    itemCode: string
+    unitOfMeasurement: string
+    status: string
+  }>(
+    `SELECT id, item_code AS \`itemCode\`, unit_of_measurement AS \`unitOfMeasurement\`, status
+     FROM items WHERE LOWER(name) = LOWER($1)
+     ORDER BY created_at, id LIMIT 2`,
+    [name],
+  )
+  if (matches.length > 1) {
+    throw new Error(
+      `More than one catalogue item is called “${name}”. Select the exact item from the list.`,
+    )
+  }
+  const existing = matches[0]
+  if (existing) {
+    if (existing.status !== 'active') {
+      throw new Error(`Item ${existing.itemCode} is inactive and cannot be received.`)
+    }
+    return { id: existing.id, unitOfMeasurement: existing.unitOfMeasurement }
+  }
+
+  if (!allowNewItems) {
+    throw new Error('Registering a new item requires the item management permission.')
+  }
+
+  const unit = line.unitOfMeasurement?.trim() || 'Unit'
+  const category = line.newItem?.category?.trim() || 'Received / uncategorised'
+  if (category.length > 80) throw new Error('Item categories cannot exceed 80 characters.')
+  const description = line.newItem?.description?.trim() || null
+  const itemType = line.newItem?.itemType === 'fixed_asset' ? 'fixed_asset' : 'consumable'
+  const itemId = newId('itm')
+  // Auto-generated so the receiving screen never blocks on the catalogue's
+  // unique item_code column.
+  const itemCode = `RCV-${newId('rcv').slice(-8).toUpperCase()}`
+  const itemTimestamp = now()
+
+  await tx.query(
+    `INSERT INTO items
+      (id, item_code, name, description, category, unit_of_measurement, item_type,
+       unit_cost, minimum_stock_level, maximum_stock_level, reorder_point, status,
+       has_serial_numbers, created_at, updated_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,0,0,0,0,'active',$8,$9,$9)`,
+    [
+      itemId,
+      itemCode,
+      name,
+      description,
+      category,
+      unit,
+      itemType,
+      line.newItem?.hasSerialNumbers ? 1 : 0,
+      itemTimestamp,
+    ],
+  )
+
+  return { id: itemId, unitOfMeasurement: unit }
+}
+
+export async function createGRV(data: CreateGRVInput): Promise<string> {
+  return transaction((tx) => createGRVInTransaction(tx, data))
+}
+
+/**
+ * The transactional half of createGRV. Exported so a verification script that
+ * owns its connection can exercise the exact production statements and roll
+ * back afterwards.
+ */
+export async function createGRVInTransaction(tx: SqlRunner, data: CreateGRVInput): Promise<string> {
   const id = newId('grv')
-  const grvNumber = await generateGRVNumber()
+  const grvNumber = await generateGRVNumberFrom((text, params) =>
+    tx.query<{ lastNum: string | null }>(text, params),
+  )
   const timestamp = now()
 
-  await transaction(async (tx) => {
+  let receiptId = data.receiptId?.trim() || null
+  let receiptReference = data.receiptReference?.trim() || null
+
+  if (!receiptId && receiptReference) {
+    const match = await tx.queryOne<{ id: string; receiptNumber: string }>(
+      `SELECT id, receipt_number AS \`receiptNumber\` FROM purchase_receipts
+       WHERE receipt_number = $1 LIMIT 1`,
+      [receiptReference],
+    )
+    if (match) {
+      receiptId = match.id
+      receiptReference = match.receiptNumber
+    }
+  } else if (receiptId) {
+    const receipt = await tx.queryOne<{ receiptNumber: string }>(
+      `SELECT receipt_number AS \`receiptNumber\` FROM purchase_receipts WHERE id = $1`,
+      [receiptId],
+    )
+    if (!receipt) {
+      if (!receiptReference) throw new Error('The selected purchase receipt no longer exists.')
+      receiptId = null
+    } else {
+      receiptReference = receipt.receiptNumber
+    }
+  }
+
+  let supplierId: string | null = null
+  let supplierName = data.supplierName?.trim() || null
+  if (supplierName) {
+    const match = await tx.queryOne<{ id: string; name: string }>(
+      `SELECT id, name FROM suppliers WHERE name = $1 LIMIT 1`,
+      [supplierName],
+    )
+    if (match) {
+      supplierId = match.id
+      supplierName = match.name
+    }
+  } else if (receiptId) {
+    const derived = await tx.queryOne<{ id: string; name: string }>(
+      `SELECT s.id, s.name FROM purchase_receipts pr
+       JOIN suppliers s ON s.id = pr.supplier_id
+       WHERE pr.id = $1`,
+      [receiptId],
+    )
+    if (derived) {
+      supplierId = derived.id
+      supplierName = derived.name
+    }
+  }
+
+  await tx.query(
+    `INSERT INTO goods_receiving_vouchers
+      (id, grv_number, receipt_id, receipt_reference, supplier_id, supplier_name,
+       received_date, location_id, received_by, inspected_by, inspection_notes,
+       status, created_at, updated_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13)`,
+    [
+      id,
+      grvNumber,
+      receiptId,
+      receiptReference,
+      supplierId,
+      supplierName,
+      data.receivedDate,
+      data.locationId,
+      data.receivedBy,
+      data.inspectedBy ?? null,
+      data.inspectionNotes ?? null,
+      data.status,
+      timestamp,
+    ],
+  )
+
+  for (const item of data.items) {
+    const resolved = await resolveLineItem(tx, item, data.allowNewItems === true)
+    const unit = item.unitOfMeasurement?.trim() || resolved.unitOfMeasurement || 'Unit'
     await tx.query(
-      `INSERT INTO goods_receiving_vouchers
-        (id, grv_number, receipt_id, received_date, location_id, received_by,
-         inspected_by, inspection_notes, status, created_at, updated_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10)`,
+      `INSERT INTO grv_items
+        (grv_id, item_id, quantity, unit_of_measurement, serial_numbers, condition_notes)
+       VALUES ($1,$2,$3,$4,$5,$6)`,
       [
         id,
-        grvNumber,
-        data.receiptId ?? null,
-        data.receivedDate,
-        data.locationId,
-        data.receivedBy,
-        data.inspectedBy ?? null,
-        data.inspectionNotes ?? null,
-        data.status,
-        timestamp,
+        resolved.id,
+        item.quantity,
+        unit,
+        item.serialNumbers?.length ? item.serialNumbers : null,
+        item.conditionNotes ?? null,
       ],
     )
+  }
 
-    for (const item of data.items) {
-      await tx.query(
-        `INSERT INTO grv_items
-          (grv_id, item_id, quantity, serial_numbers, condition_notes)
-         VALUES ($1,$2,$3,$4,$5)`,
-        [
-          id,
-          item.itemId,
-          item.quantity,
-          item.serialNumbers?.length ? item.serialNumbers : null,
-          item.conditionNotes ?? null,
-        ],
-      )
-    }
-
-    if (data.status === 'accepted') {
-      await receiveStockForGRV(tx, id, data.locationId, data.receivedBy)
-    }
-  })
+  if (data.status === 'accepted') {
+    await receiveStockForGRV(tx, id, data.locationId, data.receivedBy)
+  }
 
   return id
 }
@@ -307,8 +495,13 @@ async function receiveStockForGRV(
   locationId: string,
   performedBy: string,
 ) {
-  const items = await tx.query<{ itemId: string; quantity: number }>(
-    `SELECT item_id AS \`itemId\`, quantity FROM grv_items WHERE grv_id = $1`,
+  const grv = await tx.queryOne<{ receivedDate: string }>(
+    `SELECT received_date AS \`receivedDate\` FROM goods_receiving_vouchers WHERE id = $1`,
+    [grvId],
+  )
+  const items = await tx.query<{ itemId: string; quantity: number; serialNumbers: unknown }>(
+    `SELECT item_id AS \`itemId\`, quantity, serial_numbers AS \`serialNumbers\`
+     FROM grv_items WHERE grv_id = $1`,
     [grvId],
   )
 
@@ -353,6 +546,25 @@ async function receiveStockForGRV(
       ],
     )
 
+    // Serial-tracked goods become individually traceable only when the receipt
+    // is accepted. The unique (serial_number, item_id) key rejects a duplicate
+    // receipt instead of silently double-counting the same physical unit.
+    for (const serialNumber of parseSerialNumbers(item.serialNumbers) ?? []) {
+      await tx.query(
+        `INSERT INTO item_serial_numbers
+          (serial_number, item_id, current_location_id, status, received_date, grv_id, notes)
+         VALUES ($1, $2, $3, 'in_stock', $4, $5, $6)`,
+        [
+          serialNumber,
+          item.itemId,
+          locationId,
+          grv?.receivedDate ?? receiptAt.slice(0, 10),
+          grvId,
+          `Received on GRV ${grvId}.`,
+        ],
+      )
+    }
+
     // A receipt may now satisfy partially issued requests for the same item (3.3 step 3).
     const recipients = await tx.query<{ id: string; reference: string }>(
       `SELECT DISTINCT r.id, r.reference
@@ -392,18 +604,29 @@ async function receiveStockForGRV(
   }
 }
 
-export async function generateGRVNumber(): Promise<string> {  const year = new Date().getFullYear()
+type GRVNumberRow = { lastNum: string | number | null }
+
+async function generateGRVNumberFrom(
+  run: (text: string, params: unknown[]) => Promise<GRVNumberRow[]>,
+): Promise<string> {
+  const year = new Date().getFullYear()
   const prefix = `GRV-${year}-`
-  const row = await sqlOne<{ lastNum: string | null }>(
-    `SELECT grv_number AS \`lastNum\` FROM goods_receiving_vouchers
-     WHERE grv_number LIKE $1
-     ORDER BY created_at DESC LIMIT 1`,
-    [`${prefix}%`],
+  // Seed data uses 4-digit suffixes while generated numbers use 5, so compare
+  // the numeric suffix instead of the raw string to find the true maximum.
+  const rows = await run(
+    `SELECT MAX(CAST(SUBSTRING(grv_number, LENGTH($2) + 1) AS UNSIGNED)) AS \`lastNum\`
+     FROM goods_receiving_vouchers
+     WHERE grv_number LIKE $1`,
+    [`${prefix}%`, prefix],
   )
-  if (!row?.lastNum) return `${prefix}00001`
-  const match = row.lastNum.match(/GRV-\d{4}-(\d+)$/)
-  const next = match ? parseInt(match[1], 10) + 1 : 1
+  const lastNum = rows[0]?.lastNum
+  if (lastNum == null) return `${prefix}00001`
+  const next = Number(lastNum) + 1
   return `${prefix}${String(next).padStart(5, '0')}`
+}
+
+export function generateGRVNumber(): Promise<string> {
+  return generateGRVNumberFrom((text, params) => sql<GRVNumberRow>(text, params))
 }
 
 export async function getPurchaseReceiptItems(receiptId: string) {
@@ -569,9 +792,9 @@ export async function receiveUnlistedLine(input: {
       ],
     )
     await tx.query(
-      `INSERT INTO grv_items (grv_id, item_id, quantity, condition_notes)
-       VALUES ($1,$2,$3,$4)`,
-      [grvId, itemId, input.quantity, input.conditionNotes],
+      `INSERT INTO grv_items (grv_id, item_id, quantity, unit_of_measurement, condition_notes)
+       VALUES ($1,$2,$3,$4,$5)`,
+      [grvId, itemId, input.quantity, line.unitOfMeasurement, input.conditionNotes],
     )
 
     await receiveStockForGRV(tx, grvId, input.locationId, input.performedBy)

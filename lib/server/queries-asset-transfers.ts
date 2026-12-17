@@ -100,7 +100,7 @@ export async function createAssetTransfer(
       [input.assetId],
     )
     if (!asset) throw new TransferError('Asset not found.')
-    if (['reported_missing', 'written_off_lost', 'disposed'].includes(asset.status)) {
+    if (['reported_missing', 'written_off_lost', 'disposed', 'pending_acknowledgement'].includes(asset.status)) {
       throw new TransferError('This asset cannot be transferred in its current state.')
     }
     const alreadyPending = await tx.queryOne<{ id: string }>(
@@ -227,7 +227,7 @@ export async function decideAssetTransfer(
     await assertAssetBranchAccess(tx, ctx, transfer.assetId)
     const isReceivingHead =
       ctx.user.departmentId === transfer.toDepartmentId &&
-      (ctx.user.roleId === 'department_head' || ctx.user.roleId === 'branch_manager')
+      can(ctx, 'assets.transfer.approve')
     if (!isReceivingHead && !can(ctx, 'assets.transfer')) {
       throw new TransferError('Only the receiving department head or an Asset Management Officer can approve this transfer.')
     }
@@ -310,7 +310,7 @@ export async function receiveAssetTransfer(
     const isReceivingUser = ctx.user.id === transfer.toUserId
     const isReceivingHead =
       ctx.user.departmentId === transfer.toDepartmentId &&
-      (ctx.user.roleId === 'department_head' || ctx.user.roleId === 'branch_manager')
+      can(ctx, 'assets.transfer.approve')
     if (!isReceivingUser && !isReceivingHead && !can(ctx, 'assets.transfer')) {
       throw new TransferError('Only the receiving employee or an Asset Management Officer can complete this transfer.')
     }

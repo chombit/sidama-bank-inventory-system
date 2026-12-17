@@ -60,7 +60,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           <div className="rounded-lg border bg-card p-4 text-xs leading-relaxed text-muted-foreground">
             <p className="font-medium text-foreground">Demo accounts</p>
             <p className="mt-1">
-              Password for all: <code className="font-mono text-foreground">Sidama@2026</code>
+              Password for all: <code className="font-mono text-foreground">***REMOVED***</code>
             </p>
             <p className="mt-1">
               <code className="font-mono">admin</code>, <code className="font-mono">asset.officer</code>,{' '}

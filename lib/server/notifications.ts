@@ -1,5 +1,6 @@
 import 'server-only'
 import { newId, now, type SqlRunner } from './db'
+import { usersWithPermission } from './roles'
 
 export type NotificationType =
   | 'low_stock'
@@ -8,12 +9,14 @@ export type NotificationType =
   | 'adjustment_decision'
   | 'request_decision'
   | 'asset_transfer'
+  | 'asset_assignment'
   | 'asset_maintenance'
   | 'asset_loss'
   | 'asset_disposal'
   | 'asset_verification'
   | 'clearance'
   | 'delegation'
+  | 'role_change'
 
 export interface NotificationInput {
   type: NotificationType
@@ -22,8 +25,6 @@ export interface NotificationInput {
   entityType?: string | null
   entityId?: string | null
 }
-
-const STORE_ROLES = ['storekeeper', 'asset_management_officer', 'facility_management_officer']
 
 async function uniqueUserIds(tx: SqlRunner, ids: (string | null | undefined)[]) {
   return [...new Set(ids.filter((id): id is string => Boolean(id)))]
@@ -68,12 +69,7 @@ export async function notifyStockAudience(tx: SqlRunner, locationId: string) {
     [locationId],
   )
   if (!location) return []
-  const roleSlots = STORE_ROLES.map((_, index) => `$${index + 2}`).join(', ')
-  const stores = await tx.query<{ id: string }>(
-    `SELECT id FROM users
-     WHERE status = 'active' AND branch_id = $1 AND role_id IN (${roleSlots})`,
-    [location.branchId, ...STORE_ROLES],
-  )
+  const stores = await usersWithPermission('requests.fulfill', { branchId: location.branchId }, tx)
   return [...stores.map((row) => row.id), location.custodianUserId]
 }
 
@@ -93,18 +89,9 @@ export async function notifyRequestAudience(tx: SqlRunner, requestId: string) {
   if (!request) return { userIds: [] as string[], reference: '' }
 
   const heads = request.departmentId
-    ? await tx.query<{ id: string }>(
-        `SELECT id FROM users
-         WHERE status = 'active' AND role_id = 'department_head' AND department_id = $1`,
-        [request.departmentId],
-      )
+    ? await usersWithPermission('requests.approve', { departmentId: request.departmentId }, tx)
     : []
-  const roleSlots = STORE_ROLES.map((_, index) => `$${index + 2}`).join(', ')
-  const stores = await tx.query<{ id: string }>(
-    `SELECT id FROM users
-     WHERE status = 'active' AND branch_id = $1 AND role_id IN (${roleSlots})`,
-    [request.branchId, ...STORE_ROLES],
-  )
+  const stores = await usersWithPermission('requests.fulfill', { branchId: request.branchId }, tx)
 
   return {
     userIds: [request.requesterId, ...heads.map((row) => row.id), ...stores.map((row) => row.id)],
@@ -169,11 +156,7 @@ export async function notifyRequestApprovedForIssue(
   requestId: string,
   detail: { reference: string; requesterId: string; branchId: string; nextStatus: 'approved' | 'pending_second' },
 ) {
-  const roleSlots = STORE_ROLES.map((_, index) => `$${index + 2}`).join(', ')
-  const stores = await tx.query<{ id: string }>(
-    `SELECT id FROM users WHERE status = 'active' AND branch_id = $1 AND role_id IN (${roleSlots})`,
-    [detail.branchId, ...STORE_ROLES],
-  )
+  const stores = await usersWithPermission('requests.fulfill', { branchId: detail.branchId }, tx)
   const title =
     detail.nextStatus === 'approved'
       ? `${detail.reference} approved for issue`
@@ -197,11 +180,7 @@ export async function notifyRequestIssued(
   requestId: string,
   detail: { reference: string; requesterId: string; branchId: string; itemName: string; quantity: number; unit: string; remaining: number },
 ) {
-  const roleSlots = STORE_ROLES.map((_, index) => `$${index + 2}`).join(', ')
-  const stores = await tx.query<{ id: string }>(
-    `SELECT id FROM users WHERE status = 'active' AND branch_id = $1 AND role_id IN (${roleSlots})`,
-    [detail.branchId, ...STORE_ROLES],
-  )
+  const stores = await usersWithPermission('requests.fulfill', { branchId: detail.branchId }, tx)
   const remainingText = detail.remaining > 0 ? ` ${detail.remaining} ${detail.unit}(s) remain outstanding.` : ' The request is fully issued.'
   await notifyUsers(tx, [detail.requesterId, ...stores.map((r) => r.id)], {
     type: 'request_decision',

@@ -302,6 +302,24 @@ class RequestError extends Error {}
 export async function decideRequest(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const ctx = await getSession()
   if (!ctx) return UNAUTHORIZED
+  // Segregation of duties: the storekeeper / asset officer issues items and may
+  // never stand in for the Department Head or Approving Authority.
+  if (can(ctx, 'requests.fulfill')) {
+    await writeAudit({
+      userId: ctx.user.id,
+      username: ctx.user.username,
+      action: 'ACCESS_DENIED',
+      entityType: 'request',
+      newValue: {
+        permission: 'requests.approve',
+        reason: 'Storekeeper/asset officer cannot approve a requisition they may fulfill',
+      },
+    })
+    return {
+      status: 'error',
+      message: 'Storekeepers and asset officers cannot approve requisitions. Approval belongs to the Department Head and Approving Authority.',
+    }
+  }
   if (!can(ctx, 'requests.approve') && !(await hasActiveApprovalDelegation(ctx.user.id))) {
     await writeAudit({
       userId: ctx.user.id,
@@ -327,19 +345,43 @@ export async function decideRequest(_prev: ActionState, formData: FormData): Pro
         throw new RequestError('This request belongs to another branch.')
       }
       if (
-        ctx.user.roleId === 'department_head' &&
+        can(ctx, 'scope.department') &&
         ctx.user.departmentId &&
         request.departmentId !== ctx.user.departmentId
       ) {
         throw new RequestError('You can only review requests from your own department.')
       }
 
-      const level = request.status === 'pending_first' ? 1 : request.status === 'pending_second' ? 2 : 0
+      const level: 1 | 2 | 0 =
+        request.status === 'pending_first' ? 1 : request.status === 'pending_second' ? 2 : 0
       if (!level) throw new RequestError('This request has already been decided or cancelled.')
+
+      // Both stages are mandatory for every item type. The legacy
+      // required_approval_levels value never lets a request skip a stage.
+      const priorApprovals = await tx.query<{
+        level: number
+        approverId: string
+        decision: 'approved' | 'rejected'
+      }>(
+        `SELECT level, approver_id AS "approverId", decision
+         FROM request_approvals WHERE request_id = $1 ORDER BY level`,
+        [request.id],
+      )
+      if (priorApprovals.some((approval) => approval.approverId === ctx.user.id)) {
+        throw new RequestError('You have already decided this request. A second decision by the same approver is not allowed.')
+      }
+      const firstApproval = priorApprovals.find((approval) => approval.level === 1)
+      if (level === 2 && firstApproval?.decision !== 'approved') {
+        throw new RequestError('Department Head approval must be recorded before Approving Authority review.')
+      }
+      if (level === 1 && priorApprovals.some((approval) => approval.level === 2)) {
+        throw new RequestError('This request has already reached the Approving Authority stage.')
+      }
+
       let approverRole: RoleId = ctx.user.roleId
       let delegatedFrom: string | null = null
-      if (!canApproveAtLevel(ctx.user.roleId, level)) {
-        const delegation = await activeDelegationFor(tx, ctx.user.id, level as 1 | 2)
+      if (!canApproveAtLevel(ctx.permissions, level)) {
+        const delegation = await activeDelegationFor(tx, ctx.user.id, level)
         if (!delegation) throw new RequestError('Your role cannot decide at this approval level.')
         if (
           delegation.delegatorRole !== 'approving_authority' &&
@@ -372,11 +414,7 @@ export async function decideRequest(_prev: ActionState, formData: FormData): Pro
       }
 
       const nextStatus: RequestStatus =
-        decision === 'rejected'
-          ? 'rejected'
-          : level === 2 || request.requiredApprovalLevels === 1
-            ? 'approved'
-            : 'pending_second'
+        decision === 'rejected' ? 'rejected' : level === 1 ? 'pending_second' : 'approved'
 
       await tx.query(
         `INSERT INTO request_approvals
@@ -412,8 +450,8 @@ export async function decideRequest(_prev: ActionState, formData: FormData): Pro
         })
       }
       return nextStatus === 'approved'
-        ? `${request.reference} approved and store/asset officers notified`
-        : `${request.reference} cleared for Facility / Asset-Store review`
+        ? `${request.reference} approved by both stages and store/asset officers notified`
+        : `${request.reference} approved by the Department Head and forwarded to the Approving Authority`
     })
 
     revalidatePath('/requests')
@@ -469,18 +507,44 @@ export async function issueRequest(_prev: ActionState, formData: FormData): Prom
         throw new RequestError('Only approved requests can be issued.')
       }
 
+      // Never trust the header status alone: both mandatory approval stages must
+      // be recorded, for consumables and fixed assets alike.
+      const decisions = await tx.query<{
+        level: number
+        approverId: string
+        decision: 'approved' | 'rejected'
+      }>(
+        `SELECT level, approver_id AS "approverId", decision
+         FROM request_approvals WHERE request_id = $1 ORDER BY level`,
+        [request.id],
+      )
+      const approvedLevels = new Set(
+        decisions.filter((entry) => entry.decision === 'approved').map((entry) => entry.level),
+      )
+      if (!approvedLevels.has(1) || !approvedLevels.has(2)) {
+        throw new RequestError(
+          'Both Department Head and Approving Authority approvals must be recorded before any item can be issued.',
+        )
+      }
+      if (decisions.some((entry) => entry.approverId === ctx.user.id)) {
+        throw new RequestError(
+          'You approved this requisition and cannot also issue it. Approval and fulfillment must be performed by different users.',
+        )
+      }
+
       const line = await tx.queryOne<{
         id: string
         itemId: string | null
         itemName: string
         unitOfMeasurement: string
+        itemType: ItemType | null
         quantity: number
         issuedQuantity: number
         cancelledQuantity: number
         requiresStock: number | boolean
       }>(
         `SELECT id, item_id AS "itemId", item_name AS "itemName",
-                unit_of_measurement AS "unitOfMeasurement", quantity,
+                unit_of_measurement AS "unitOfMeasurement", item_type AS "itemType", quantity,
                 issued_quantity AS "issuedQuantity", cancelled_quantity AS "cancelledQuantity",
                 requires_stock AS "requiresStock"
          FROM item_request_lines WHERE id = $1 AND request_id = $2 FOR UPDATE`,
@@ -520,7 +584,7 @@ export async function issueRequest(_prev: ActionState, formData: FormData): Prom
       do {
         fulfillmentReference = `FUL-${new Date().getFullYear()}-${newId('ful').slice(-6).toUpperCase()}`
       } while (
-        await sqlOne<{ id: string }>(`SELECT id FROM request_fulfillments WHERE reference = $1 LIMIT 1`, [
+        await tx.queryOne<{ id: string }>(`SELECT id FROM request_fulfillments WHERE reference = $1 LIMIT 1`, [
           fulfillmentReference,
         ])
       )
@@ -528,10 +592,71 @@ export async function issueRequest(_prev: ActionState, formData: FormData): Prom
       do {
         transactionReference = `STX-${new Date().getFullYear()}-${newId('stx').slice(-6).toUpperCase()}`
       } while (
-        await sqlOne<{ id: string }>(`SELECT id FROM stock_transactions WHERE reference = $1 LIMIT 1`, [
+        await tx.queryOne<{ id: string }>(`SELECT id FROM stock_transactions WHERE reference = $1 LIMIT 1`, [
           transactionReference,
         ])
       )
+
+      // Fixed assets share the same approval and GIV path, but custody is
+      // recorded on the asset register and the employee acknowledges it later.
+      const issuedAssetIds: string[] = []
+      const issuedSerialNumbers: string[] = []
+      if (line.itemType === 'fixed_asset') {
+        // Only assets already registered in the asset register may receive
+        // custody here. Registering/capitalizing an asset is a separate,
+        // authorized financial process; issuing must not create an
+        // un-capitalized asset behind the finance workflow's back.
+        const assets = await tx.query<{
+          id: string
+          assetCode: string
+          serialNumber: string | null
+          name: string
+        }>(
+          `SELECT id, asset_code AS "assetCode", serial_number AS "serialNumber", name
+           FROM fixed_assets
+           WHERE item_id = $1 AND branch_id = $2 AND status = 'in_stock'
+             AND (location_id IS NULL OR location_id = $3)
+           ORDER BY asset_code LIMIT $4 FOR UPDATE`,
+          [line.itemId, request.branchId, location.id, quantity],
+        )
+        if (assets.length < quantity) {
+          throw new RequestError(
+            `Only ${assets.length} registered in-stock fixed asset(s) are available for this line. Register and capitalize the asset in the asset register before issuing custody.`,
+          )
+        }
+
+        const serialRows = await tx.query<{ id: string; serialNumber: string }>(
+          `SELECT id, serial_number AS "serialNumber" FROM item_serial_numbers
+           WHERE item_id = $1 AND status = 'in_stock'
+             AND (current_location_id = $2 OR current_location_id IS NULL)
+           ORDER BY id LIMIT $3 FOR UPDATE`,
+          [line.itemId, location.id, quantity],
+        )
+        const spareSerials = [...serialRows]
+        for (const asset of assets) {
+          let serialNumber = asset.serialNumber
+          if (!serialNumber) {
+            const serialRow = spareSerials.shift()
+            serialNumber = serialRow?.serialNumber ?? null
+          }
+          issuedSerialNumbers.push(serialNumber ?? '')
+          issuedAssetIds.push(asset.id)
+          await tx.query(
+            `UPDATE fixed_assets
+             SET status = 'assigned', custodian_user_id = $1, custodian_name = $2,
+                 department_id = $3, location_id = $4, updated_at = $5
+             WHERE id = $6`,
+            [
+              request.requesterId,
+              request.requesterName,
+              request.departmentId,
+              location.id,
+              issuedAt,
+              asset.id,
+            ],
+          )
+        }
+      }
 
       const giv = await createGIVForIssue(tx, {
         requestId: request.id,
@@ -541,9 +666,40 @@ export async function issueRequest(_prev: ActionState, formData: FormData): Prom
         locationId: location.id,
         itemId: line.itemId,
         quantity,
+        fixedAssetIds: issuedAssetIds.length ? issuedAssetIds : undefined,
+        serialNumbers: issuedSerialNumbers.length ? issuedSerialNumbers : undefined,
         issuedBy: ctx.user.id,
         note: note || `Issued against ${request.reference} — ${line.itemName}.`,
       })
+
+      for (const assetId of issuedAssetIds) {
+        await tx.query(
+          `INSERT INTO asset_events
+            (asset_id, event_type, to_user_id, to_name, department_id, location_id, condition_status,
+             reference_type, reference_id, details, performed_by, performed_at)
+           VALUES ($1,'assigned',$2,$3,$4,$5,'good','giv',$6,$7,$8,$9)`,
+          [
+            assetId,
+            request.requesterId,
+            request.requesterName,
+            request.departmentId,
+            location.id,
+            giv.id,
+            `Custody issued on ${giv.givNumber}; employee acknowledgement pending.`,
+            ctx.user.id,
+            issuedAt,
+          ],
+        )
+      }
+      for (const serialNumber of issuedSerialNumbers.filter(Boolean)) {
+        await tx.query(
+          `UPDATE item_serial_numbers
+           SET status = 'issued', current_user_id = $1, current_location_id = NULL,
+               issue_date = $2, giv_id = $3, updated_at = $4
+           WHERE item_id = $5 AND serial_number = $6`,
+          [request.requesterId, issuedAt.slice(0, 10), giv.id, issuedAt, line.itemId, serialNumber],
+        )
+      }
       await tx.query(
         `INSERT INTO request_fulfillments
           (request_id, line_id, giv_id, reference, location_id, quantity_issued, issued_by, issued_at, note)
@@ -636,10 +792,36 @@ export async function issueRequest(_prev: ActionState, formData: FormData): Prom
             location: location.name,
             quantityIssued: quantity,
             lineRemaining: remaining - quantity,
+            itemType: line.itemType,
+            fixedAssetIds: issuedAssetIds,
+            serialNumbers: issuedSerialNumbers.filter(Boolean),
+            acknowledgedBy: null,
           },
         },
         tx.query,
       )
+      if (issuedAssetIds.length) {
+        await writeAudit(
+          {
+            userId: ctx.user.id,
+            username: ctx.user.username,
+            action: 'ASSET_ASSIGNED',
+            entityType: 'fixed_asset',
+            entityId: issuedAssetIds[0],
+            newValue: {
+              requestId: request.id,
+              givNumber: giv.givNumber,
+              assetIds: issuedAssetIds,
+              custodianUserId: request.requesterId,
+              custodianName: request.requesterName,
+              departmentId: request.departmentId,
+              locationId: location.id,
+              acknowledgementPending: true,
+            },
+          },
+          tx.query,
+        )
+      }
       await writeAudit(
         {
           userId: ctx.user.id,
@@ -720,8 +902,8 @@ export async function cancelOutstanding(_prev: ActionState, formData: FormData):
       }
 
       const isDepartmentHead =
-        ctx.user.roleId === 'department_head' && ctx.user.departmentId === request.departmentId
-      const isBranchManager = ctx.user.roleId === 'branch_manager' && ctx.user.branchId === request.branchId
+        can(ctx, 'scope.department') && ctx.user.departmentId === request.departmentId
+      const isBranchManager = can(ctx, 'requests.approve') && ctx.user.branchId === request.branchId
       const isResponsibleStore = can(ctx, 'requests.fulfill')
       if (!isDepartmentHead && !isBranchManager && !isResponsibleStore) {
         throw new RequestError('Only the Department Head, Branch Manager or a store officer can cancel an outstanding balance.')

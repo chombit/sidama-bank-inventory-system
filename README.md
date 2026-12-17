@@ -39,8 +39,9 @@ Internal Inventory & Asset Management System built with Next.js 16, React 19, Ta
    ```
 
    `db/schema.sql` is the complete fresh-install baseline: identity, organisation, items,
-   suppliers, purchasing, GRV/GIV, serials, stock, multi-line requests, fixed-asset lifecycle,
-   physical verification, clearance, approval delegations and audit.
+   supplier and purchase-receipt reference data used by manual GRV entry, GRV/GIV, serials,
+   stock, multi-line requests, fixed-asset lifecycle, physical verification, clearance,
+   approval delegations and audit.
 
    Upgrading a database created before this baseline? Apply the migrations in order:
 
@@ -51,13 +52,30 @@ Internal Inventory & Asset Management System built with Next.js 16, React 19, Ta
    mysql -u sidama -p sidama_iam < db/migration-role-model.sql
    mysql -u sidama -p sidama_iam < db/migration-consumables-workflows.sql
    mysql -u sidama -p sidama_iam < db/migration-assets-lifecycle.sql
+   mysql -u sidama -p sidama_iam < db/migration-rbac-governance.sql
+   mysql -u sidama -p sidama_iam < db/migration-grv-receiving-fields.sql
+   mysql -u sidama -p sidama_iam < db/migration-requisition-workflow.sql
+   mysql -u sidama -p sidama_iam < db/migration-remove-procurement-permissions.sql
+   mysql -u sidama -p sidama_iam < db/migration-direct-asset-assignment-ack.sql
    ```
+
+   `db/migration-rbac-governance.sql` adds role metadata, approval requests and append-only role
+   change history. It is not executed by the application and must be applied explicitly to an
+   authorized database backup before restarting an upgraded deployment.
+
+   For initial setup of the second active System Administrator, use
+   `db/bootstrap-second-administrator.sql` only after replacing its username placeholder.
+   It is a DBA bootstrap, not an application role-change bypass, and requires an existing active
+   account. Do not place passwords or credentials in the SQL file.
 
    `db/migration-add-ethiopian-fields.sql` must run before `db/migration-request-lines.sql`.
    `db/migration-role-model.sql` must be applied before `db/migration-consumables-workflows.sql`;
    together they enforce the separation-of-duties rules and add the consumables workflow tables.
    `db/migration-assets-lifecycle.sql` adds the fixed-asset, verification, clearance and delegation
    tables plus the `request_approvals.delegated_from_user_id` column used by delegation-aware approvals.
+   `db/migration-grv-receiving-fields.sql` adds the typed receipt reference, supplier snapshot and
+   per-line unit to goods receiving, and backfills existing GRVs from their purchase receipt and
+   catalogue item. It must be applied before the updated GRV screen is used.
 
 5. Start the app:
 
@@ -65,7 +83,7 @@ Internal Inventory & Asset Management System built with Next.js 16, React 19, Ta
    npm run dev
    ```
 
-   Sign in with any seeded username (for example `admin`) and password `Sidama@2026`.
+   Sign in with any seeded username (for example `admin`) and password `***REMOVED***`.
 
 ## Database notes
 
@@ -73,8 +91,10 @@ Internal Inventory & Asset Management System built with Next.js 16, React 19, Ta
 - `lib/server/db.ts` is the only module that talks to MySQL. Existing query strings use PostgreSQL-style
   `$1` placeholders, `"aliases"` and `::casts`; this layer translates them to MySQL syntax and normalises
   `DATETIME` values back to ISO strings for the UI.
-- `lib/rbac.ts` is the authoritative source for roles and permissions. The `roles` table is seeded for
-  reference only; changing it does not change what a user can do.
+- `lib/rbac.ts` provides the canonical permission catalogue and built-in role baseline.
+- Active roles and permissions in the `roles` table are authoritative at runtime. Built-in role and
+  custom role changes must be submitted, independently approved and then applied through the role
+  governance workflow.
 
 ## Roles and separation of duties
 
@@ -92,17 +112,21 @@ Internal Inventory & Asset Management System built with Next.js 16, React 19, Ta
 
 ## Request approvals
 
-Item requests use a bank-style maker-checker flow:
+Every requisition follows the same five-stage workflow, whether it contains consumables, fixed assets or both:
 
-1. The requester submits one or more lines — catalogue items or unlisted free-text items — with quantities,
-   a business justification and a required-by date. A request can hold up to 25 lines.
-2. A department head, branch manager or designated approver completes level 1 review. Department heads are
-   restricted to their own department; branch managers cover their branch.
-3. Fixed assets and requests estimated at **ETB 50,000 or more** (total request value) also need level 2
-   clearance from the Approving Authority.
-4. Nobody can approve their own request. Every submission, decision and blocked self-approval is written to
-   the append-only audit trail, and decisions are stored in an append-only `request_approvals` table.
-5. The System Administrator cannot approve or issue requests.
+1. **Employee submits** one or more lines with quantities, a business justification and a required-by date.
+2. **Department Head approves or rejects.** Department heads are restricted to their own department;
+   branch-scoped approvers cover their branch.
+3. **Approving Authority approves or rejects.** This stage is mandatory for every request and respects the
+   configured delegation policy (an active delegate decides within the delegator's coverage).
+4. **Storekeeper verifies availability and issues** only after both approvals are recorded.
+5. **Employee acknowledges actual receipt or custody.** The acknowledgement is made under the receiving
+   employee's authenticated identity; a storekeeper cannot acknowledge on their behalf.
+
+Nobody can approve their own request, and a storekeeper or asset officer cannot approve a requisition they
+may fulfill. Every submission, decision, rejection, issue and acknowledgement is written to the append-only
+audit trail, and decisions are stored in an append-only `request_approvals` table. The System Administrator
+cannot approve or issue requests.
 
 ## Fulfillment and stock movements
 
@@ -121,9 +145,11 @@ Approved requests move to a store officer or asset management officer for issue:
    Goods Issue Voucher (GIV) with the issued item, quantity and serial numbers.
 6. Store officers can only issue from locations they custody; asset management officers and legacy facility
    management officers can issue across branches.
-7. Every delivery keeps its own signed acknowledgement. The acknowledgement reference is recorded on the GIV
-   and shown against its fulfillment in the request trail, so partially fulfilled requests retain one signed
-   form per delivery. Fulfillments are append-only; the acknowledgement is read through the linked GIV.
+7. Every delivery keeps its own signed acknowledgement. The receiving employee records the quantity actually
+   received on the GIV; the reference and received quantity are shown against its fulfillment in the request
+   trail, so partially fulfilled requests retain one acknowledgement per delivery. Fulfillments are
+   append-only; the acknowledgement is read through the linked GIV. For fixed assets the assigned asset and
+   custody are recorded on the asset register, and the employee acknowledgement is appended to its history.
 
 ## Outstanding balances and notifications
 
@@ -157,7 +183,7 @@ Approved requests move to a store officer or asset management officer for issue:
 
 ## Serial numbers
 
-Serial numbers received on a GRV and issued on a GIV are tracked per item at **Procurement → Serial numbers**,
+Serial numbers received on a GRV and issued on a GIV are tracked per item at **Goods & stores → Serial numbers**,
 with current location, custodian, status and the linked receipt/issue documents.
 
 Stock issues, receipts, returns and adjustments share the same append-only `stock_transactions` ledger.
@@ -169,6 +195,9 @@ Stock issues, receipts, returns and adjustments share the same append-only `stoc
   condition, branch, department, location and custodian.
 - Registering or assigning an asset, and every later custody change, appends to the append-only
   `asset_events` history. The asset record itself holds only the current state.
+- A Storekeeper or Asset Management Officer can assign an available asset directly from the Asset
+  Register. The asset stays **pending employee acknowledgement** until the named employee confirms
+  receipt under their own login; the assigning officer cannot acknowledge on the employee's behalf.
 - Custody transfers move the asset to `transfer_pending` when raised. The receiving Department Head (or an
   Asset Management Officer) approves; the transfer only completes when the receiving user records the
   condition on receipt and the signed acknowledgement reference. Rejection restores the previous custody.

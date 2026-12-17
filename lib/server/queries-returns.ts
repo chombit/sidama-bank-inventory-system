@@ -1,14 +1,8 @@
 import 'server-only'
-import type {
-  ItemReturn,
-  ReturnCondition,
-  ReturnOutcome,
-  ReturnReason,
-  ReturnStatus,
-} from '@/lib/types'
+import type { ItemReturn, ReturnCondition, ReturnOutcome, ReturnReason, ReturnStatus } from '@/lib/types'
 import { can } from './access'
 import { writeAudit } from './audit'
-import { newId, now, sql, sqlOne, transaction, type SqlRunner } from './db'
+import { newId, now, sql, sqlOne, transaction } from './db'
 import type { SessionContext } from './session'
 
 function branchScope(ctx: SessionContext, column: string, params: unknown[]) {
@@ -49,30 +43,16 @@ export async function listReturns(ctx: SessionContext, filters: { status?: strin
     params.push(filters.status)
     clauses.push(`r.status = $${params.length}`)
   }
-  return sql<ItemReturn>(
-    `SELECT ${RETURN_COLS()} FROM item_returns r ${RETURN_JOINS}
-     WHERE ${clauses.join(' AND ')}
-     ORDER BY r.returned_at DESC`,
-    params,
-  )
+  return sql<ItemReturn>(`SELECT ${RETURN_COLS()} FROM item_returns r ${RETURN_JOINS} WHERE ${clauses.join(' AND ')} ORDER BY r.returned_at DESC`, params)
 }
 
 export async function findReturn(id: string) {
-  return sqlOne<ItemReturn>(
-    `SELECT ${RETURN_COLS()} FROM item_returns r ${RETURN_JOINS} WHERE r.id = $1`,
-    [id],
-  )
+  return sqlOne<ItemReturn>(`SELECT ${RETURN_COLS()} FROM item_returns r ${RETURN_JOINS} WHERE r.id = $1`, [id])
 }
 
-/** Active employees in the user's branch who can be named as the returning employee. */
 export function returnUserOptions(ctx: SessionContext) {
   const params: unknown[] = []
-  return sql<{ id: string; fullName: string }>(
-    `SELECT id, full_name AS \`fullName\` FROM users
-     WHERE status = 'active' AND ${branchScope(ctx, 'users.branch_id', params)}
-     ORDER BY full_name`,
-    params,
-  )
+  return sql<{ id: string; fullName: string }>(`SELECT id, full_name AS \`fullName\` FROM users WHERE status='active' AND ${branchScope(ctx, 'users.branch_id', params)} ORDER BY full_name`, params)
 }
 
 export class ReturnError extends Error {}
@@ -102,145 +82,74 @@ async function nextReturnReference() {
   let reference: string
   do {
     reference = `RET-${new Date().getFullYear()}-${newId('ret').slice(-6).toUpperCase()}`
-  } while (await sqlOne<{ id: string }>(`SELECT id FROM item_returns WHERE reference = $1 LIMIT 1`, [reference]))
-  return reference
-}
-
-async function nextTransactionReference() {
-  let reference: string
-  do {
-    reference = `STX-${new Date().getFullYear()}-${newId('stx').slice(-6).toUpperCase()}`
-  } while (await sqlOne<{ id: string }>(`SELECT id FROM stock_transactions WHERE reference = $1 LIMIT 1`, [reference]))
+  } while (await sqlOne<{ id: string }>(`SELECT id FROM item_returns WHERE reference=$1 LIMIT 1`, [reference]))
   return reference
 }
 
 export async function createReturn(ctx: SessionContext, input: CreateReturnInput) {
-  const id = newId('ret')
-  const reference = await nextReturnReference()
-
   return transaction(async (tx) => {
     const item = await tx.queryOne<{ name: string; itemType: string }>(
-      `SELECT name, item_type AS \`itemType\` FROM items WHERE id = $1`,
+      `SELECT name,item_type AS \`itemType\` FROM items WHERE id=$1`,
       [input.itemId],
     )
     if (!item) throw new ReturnError('Item not found.')
-    if (item.itemType !== 'consumable') {
-      throw new ReturnError('This return workflow covers consumable items; fixed asset custody is handled by the asset register.')
-    }
-
+    if (item.itemType !== 'consumable') throw new ReturnError('Fixed assets must use the integrated asset return workflow.')
     const location = await tx.queryOne<{ name: string; status: string }>(
-      `SELECT name, status FROM locations WHERE id = $1`,
+      `SELECT name,status FROM locations WHERE id=$1`,
       [input.locationId],
     )
     if (!location || location.status !== 'active') throw new ReturnError('Select an active receiving location.')
-
-    if (input.returningUserId) {
-      const returningUser = await tx.queryOne<{ id: string }>(`SELECT id FROM users WHERE id = $1`, [
-        input.returningUserId,
-      ])
-      if (!returningUser) throw new ReturnError('Returning employee not found.')
-    }
-
     if (input.outcome === 'restock' && input.condition !== 'serviceable') {
       throw new ReturnError('Only serviceable items can be returned directly to stock.')
     }
-
+    const id = newId('ret')
+    const reference = await nextReturnReference()
     const status = STATUS_BY_OUTCOME[input.outcome]
     let transactionReference: string | null = null
-
     if (input.outcome === 'restock') {
-      const balance = await tx.queryOne<{
-        id: string
-        onHandQuantity: number
-        reservedQuantity: number
-      }>(
-        `SELECT id, on_hand_quantity AS \`onHandQuantity\`, reserved_quantity AS \`reservedQuantity\`
-         FROM stock_balances WHERE item_id = $1 AND location_id = $2 FOR UPDATE`,
+      const balance = await tx.queryOne<{ id: string; onHandQuantity: number; reservedQuantity: number }>(
+        `SELECT id,on_hand_quantity AS \`onHandQuantity\`,reserved_quantity AS \`reservedQuantity\`
+         FROM stock_balances WHERE item_id=$1 AND location_id=$2 FOR UPDATE`,
         [input.itemId, input.locationId],
       )
-      const onHand = Number(balance?.onHandQuantity ?? 0)
-      const reserved = Number(balance?.reservedQuantity ?? 0)
-      const onHandAfter = onHand + input.quantity
-      const balanceAfter = onHandAfter - reserved
-
+      const onHandAfter = Number(balance?.onHandQuantity ?? 0) + input.quantity
       if (balance) {
-        await tx.query(`UPDATE stock_balances SET on_hand_quantity = $1 WHERE id = $2`, [onHandAfter, balance.id])
+        await tx.query(`UPDATE stock_balances SET on_hand_quantity=$1 WHERE id=$2`, [onHandAfter, balance.id])
       } else {
         await tx.query(
-          `INSERT INTO stock_balances (id, item_id, location_id, on_hand_quantity, reserved_quantity, updated_at)
-           VALUES ($1, $2, $3, $4, 0, $5)`,
+          `INSERT INTO stock_balances (id,item_id,location_id,on_hand_quantity,reserved_quantity,updated_at)
+           VALUES ($1,$2,$3,$4,0,$5)`,
           [newId('sb'), input.itemId, input.locationId, input.quantity, now()],
         )
       }
-
-      transactionReference = await nextTransactionReference()
+      transactionReference = `STX-${new Date().getFullYear()}-${newId('stx').slice(-8).toUpperCase()}`
       await tx.query(
         `INSERT INTO stock_transactions
-          (reference, transaction_type, direction, item_id, location_id, quantity, balance_after,
-           performed_by, performed_at, note)
-         VALUES ($1, 'RETURN', 'in', $2, $3, $4, $5, $6, $7, $8)`,
-        [
-          transactionReference,
-          input.itemId,
-          input.locationId,
-          input.quantity,
-          balanceAfter,
-          ctx.user.id,
-          now(),
-          `Return ${reference} received from ${input.returningName}.`.slice(0, 1000),
-        ],
+          (reference,transaction_type,direction,item_id,location_id,quantity,balance_after,performed_by,performed_at,note)
+         VALUES ($1,'RETURN','in',$2,$3,$4,$5,$6,$7,$8)`,
+        [transactionReference, input.itemId, input.locationId, input.quantity,
+         onHandAfter - Number(balance?.reservedQuantity ?? 0), ctx.user.id, now(),
+         `Legacy return ${reference} received from ${input.returningName}.`],
       )
     }
-
     await tx.query(
       `INSERT INTO item_returns
-        (id, reference, request_id, item_id, location_id, quantity, reason, item_condition,
-         outcome, status, returning_user_id, returning_name, received_by, evidence_reference,
-         inspection_notes, returned_at, transaction_reference)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
-      [
-        id,
-        reference,
-        input.requestId,
-        input.itemId,
-        input.locationId,
-        input.quantity,
-        input.reason,
-        input.condition,
-        input.outcome,
-        status,
-        input.returningUserId,
-        input.returningName,
-        ctx.user.id,
-        input.evidenceReference,
-        input.inspectionNotes,
-        now(),
-        transactionReference,
-      ],
+        (id,reference,request_id,item_id,location_id,quantity,reason,item_condition,outcome,status,
+         returning_user_id,returning_name,received_by,evidence_reference,inspection_notes,returned_at,
+         transaction_reference,return_type,requested_quantity,received_quantity,legacy_record)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,'consumable',$6,$6,1)`,
+      [id, reference, input.requestId, input.itemId, input.locationId, input.quantity, input.reason,
+       input.condition, input.outcome, status, input.returningUserId, input.returningName, ctx.user.id,
+       input.evidenceReference, input.inspectionNotes, now(), transactionReference],
     )
-
-    await writeAudit(
-      {
-        userId: ctx.user.id,
-        username: ctx.user.username,
-        action: 'RETURN_RECORDED',
-        entityType: 'item_return',
-        entityId: id,
-        newValue: {
-          reference,
-          itemId: input.itemId,
-          locationId: input.locationId,
-          quantity: input.quantity,
-          reason: input.reason,
-          condition: input.condition,
-          outcome: input.outcome,
-          status,
-          transactionReference,
-        },
-      },
-      tx.query,
-    )
-
+    await writeAudit({
+      userId: ctx.user.id,
+      username: ctx.user.username,
+      action: 'RETURN_RECORDED',
+      entityType: 'item_return',
+      entityId: id,
+      newValue: { reference, quantity: input.quantity, status, transactionReference },
+    }, tx.query)
     return { id, reference, status, transactionReference }
   })
 }
