@@ -4,6 +4,8 @@ import { can } from './access'
 import { writeAudit } from './audit'
 import { newId, now, sql, sqlOne, transaction, type SqlRunner } from './db'
 import type { SessionContext } from './session'
+import { capitalizeFixedAsset } from './queries-finance'
+import { notifyUsers } from './notifications'
 
 function branchScope(ctx: SessionContext, column: string, params: unknown[]) {
   if (can(ctx, 'scope.all_branches')) return 'TRUE'
@@ -13,7 +15,7 @@ function branchScope(ctx: SessionContext, column: string, params: unknown[]) {
 
 /** Department heads only see assets belonging to their department. */
 function assetScope(ctx: SessionContext, alias: string, params: unknown[]) {
-  if (!can(ctx, 'scope.all_branches') && ctx.user.roleId === 'department_head' && ctx.user.departmentId) {
+  if (!can(ctx, 'scope.all_branches') && can(ctx, 'scope.department') && ctx.user.departmentId) {
     params.push(ctx.user.departmentId)
     return `${alias}.department_id = $${params.length}`
   }
@@ -30,6 +32,13 @@ const ASSET_COLS = (t = 'a') =>
    ${t}.department_id AS \`departmentId\`, d.name AS \`departmentName\`,
    ${t}.location_id AS \`locationId\`, l.name AS \`locationName\`,
    ${t}.custodian_user_id AS \`custodianUserId\`, ${t}.custodian_name AS \`custodianName\`,
+   ${t}.custody_assigned_by AS \`custodyAssignedBy\`, assigner.full_name AS \`custodyAssignedByName\`,
+   ${t}.custody_assigned_at AS \`custodyAssignedAt\`,
+   ${t}.custody_assignment_reason AS \`custodyAssignmentReason\`,
+   ${t}.custody_assignment_reference AS \`custodyAssignmentReference\`,
+   ${t}.custody_acknowledged_by AS \`custodyAcknowledgedBy\`, acknowledger.full_name AS \`custodyAcknowledgedByName\`,
+   ${t}.custody_acknowledged_at AS \`custodyAcknowledgedAt\`,
+   ${t}.custody_acknowledgement_reference AS \`custodyAcknowledgementReference\`,
    ${t}.notes, ${t}.created_by AS \`createdBy\`, creator.full_name AS \`createdByName\`,
    ${t}.created_at AS \`createdAt\`, ${t}.updated_at AS \`updatedAt\``
 
@@ -39,7 +48,9 @@ const ASSET_JOINS = `
   JOIN branches b ON b.id = a.branch_id
   LEFT JOIN departments d ON d.id = a.department_id
   LEFT JOIN locations l ON l.id = a.location_id
-  JOIN users creator ON creator.id = a.created_by`
+  JOIN users creator ON creator.id = a.created_by
+  LEFT JOIN users assigner ON assigner.id = a.custody_assigned_by
+  LEFT JOIN users acknowledger ON acknowledger.id = a.custody_acknowledged_by`
 
 export async function listAssets(
   ctx: SessionContext,
@@ -241,10 +252,24 @@ export async function createFixedAsset(ctx: SessionContext, input: CreateAssetIn
       },
       tx.query,
     )
+    await capitalizeFixedAsset(tx, ctx, {
+      assetId: id,
+      grvId: input.grvId,
+      grvItemId: null,
+      acquisitionCost: Number(input.acquisitionCost),
+      acquisitionDate: input.acquisitionDate,
+      category: input.category,
+      sourceType: input.grvId ? 'grv' : 'asset_registration',
+      sourceId: input.grvId ? `${input.grvId}:${id}` : id,
+    })
     return { id, assetCode }
   })
 }
 
+/**
+ * Place an in-stock asset into the intended employee's custody as PENDING.
+ * Custody is not final until the employee personally acknowledges receipt.
+ */
 export async function assignAsset(
   ctx: SessionContext,
   input: {
@@ -253,71 +278,257 @@ export async function assignAsset(
     toName: string
     employeeNumber: string | null
     departmentId: string
-    locationId: string | null
+    locationId: string
     conditionStatus: AssetCondition
-    acknowledgementReference: string | null
+    assignmentReason: string
+    assignmentReference: string | null
     notes: string | null
   },
 ) {
   return transaction(async (tx) => {
-    const asset = await tx.queryOne<FixedAsset>(
-      `SELECT ${ASSET_COLS()} FROM fixed_assets a ${ASSET_JOINS} WHERE a.id = $1 FOR UPDATE`,
+    const asset = await tx.queryOne<{
+      id: string
+      assetCode: string
+      status: AssetStatus
+      branchId: string
+      locationId: string | null
+      custodianUserId: string | null
+    }>(
+      `SELECT id, asset_code AS \`assetCode\`, status, branch_id AS \`branchId\`,
+              location_id AS \`locationId\`, custodian_user_id AS \`custodianUserId\`
+       FROM fixed_assets WHERE id = $1 FOR UPDATE`,
       [input.assetId],
     )
     if (!asset) throw new AssetError('Asset not found.')
-    if (asset.status !== 'in_stock') {
-      throw new AssetError('Only assets held in store can be assigned. Use a transfer for assets already in custody.')
+    if (asset.status !== 'in_stock' || asset.custodianUserId) {
+      throw new AssetError('Only available assets held in store can be assigned. Use a transfer for assets already in custody.')
     }
+    if (!can(ctx, 'scope.all_branches') && asset.branchId !== ctx.user.branchId) {
+      throw new AssetError('This asset belongs to another branch.')
+    }
+
+    const target = await tx.queryOne<{ id: string; fullName: string; branchId: string; status: string }>(
+      `SELECT id, full_name AS \`fullName\`, branch_id AS \`branchId\`, status FROM users WHERE id = $1`,
+      [input.toUserId],
+    )
+    if (!target || target.status !== 'active') throw new AssetError('Select an active employee.')
+    if (target.branchId !== asset.branchId) {
+      throw new AssetError('The employee must belong to the asset’s branch.')
+    }
+
+    const department = await tx.queryOne<{ id: string; branchId: string }>(
+      `SELECT id, branch_id AS \`branchId\` FROM departments WHERE id = $1`,
+      [input.departmentId],
+    )
+    if (!department || department.branchId !== asset.branchId) {
+      throw new AssetError('Select a department in the asset’s branch.')
+    }
+
+    const location = await tx.queryOne<{ id: string; branchId: string; custodianUserId: string | null; status: string }>(
+      `SELECT id, branch_id AS \`branchId\`, custodian_user_id AS \`custodianUserId\`, status
+       FROM locations WHERE id = $1`,
+      [input.locationId],
+    )
+    if (!location || location.status !== 'active' || location.branchId !== asset.branchId) {
+      throw new AssetError('Select an active location in the asset’s branch.')
+    }
+    if (can(ctx, 'scope.own_locations') && location.custodianUserId !== ctx.user.id) {
+      throw new AssetError('You can only assign assets from locations in your custody.')
+    }
+
     const timestamp = now()
     await tx.query(
       `UPDATE fixed_assets
-       SET status = 'assigned', custodian_user_id = $1, custodian_name = $2, department_id = $3,
-           location_id = $4, condition_status = $5, notes = COALESCE($6, notes), updated_at = $7
-       WHERE id = $8`,
+       SET status = 'pending_acknowledgement', custodian_user_id = $1, custodian_name = $2,
+           department_id = $3, location_id = $4, condition_status = $5,
+           custody_assigned_by = $6, custody_assigned_at = $7, custody_assignment_reason = $8,
+           custody_assignment_reference = $9, custody_acknowledged_by = NULL,
+           custody_acknowledged_at = NULL, custody_acknowledgement_reference = NULL,
+           notes = COALESCE($10, notes), updated_at = $7
+       WHERE id = $11`,
       [
-        input.toUserId,
-        input.toName,
+        target.id,
+        target.fullName,
         input.departmentId,
         input.locationId,
         input.conditionStatus,
-        input.notes,
+        ctx.user.id,
         timestamp,
+        input.assignmentReason,
+        input.assignmentReference,
+        input.notes,
         asset.id,
       ],
     )
     await tx.query(
       `INSERT INTO asset_events
         (asset_id, event_type, to_user_id, to_name, to_employee_number, department_id, location_id,
-         condition_status, acknowledgement_reference, details, performed_by, performed_at)
-       VALUES ($1,'assigned',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+         condition_status, reference_type, reference_id, details, performed_by, performed_at)
+       VALUES ($1,'assignment_pending_acknowledgement',$2,$3,$4,$5,$6,$7,'asset_assignment',$8,$9,$10,$11)`,
       [
         asset.id,
-        input.toUserId,
-        input.toName,
+        target.id,
+        target.fullName,
         input.employeeNumber,
         input.departmentId,
         input.locationId,
         input.conditionStatus,
-        input.acknowledgementReference,
-        input.notes ?? 'Asset assigned to custodian.',
+        asset.id,
+        `${input.assignmentReason}${input.assignmentReference ? ` (Ref: ${input.assignmentReference})` : ''}`,
         ctx.user.id,
         timestamp,
       ],
     )
+    await notifyUsers(tx, [target.id], {
+      type: 'asset_assignment',
+      title: `Asset ${asset.assetCode} awaiting your acknowledgement`,
+      body: 'A fixed asset has been assigned to you. Open My assets and confirm receipt before it is treated as your custody.',
+      entityType: 'fixed_asset',
+      entityId: asset.id,
+    })
     await writeAudit(
       {
         userId: ctx.user.id,
         username: ctx.user.username,
-        action: 'UPDATE',
+        action: 'ASSET_ASSIGNED',
         entityType: 'fixed_asset',
         entityId: asset.id,
-        oldValue: { status: asset.status, custodian: asset.custodianName },
-        newValue: { status: 'assigned', custodian: input.toName, acknowledgement: input.acknowledgementReference },
+        oldValue: { status: asset.status, custodian: null },
+        newValue: {
+          status: 'pending_acknowledgement',
+          intendedCustodian: target.fullName,
+          intendedCustodianId: target.id,
+          acknowledgementPending: true,
+          reason: input.assignmentReason,
+          reference: input.assignmentReference,
+        },
       },
       tx.query,
     )
     return { assetCode: asset.assetCode }
   })
+}
+
+/** Employee-only acknowledgement of a pending direct assignment. */
+export async function acknowledgeAssetAssignment(
+  ctx: SessionContext,
+  input: { assetId: string; reference: string | null; comments: string | null },
+) {
+  return transaction(async (tx) => {
+    const asset = await tx.queryOne<{
+      id: string
+      assetCode: string
+      name: string
+      itemId: string | null
+      serialNumber: string | null
+      status: AssetStatus
+      custodianUserId: string | null
+      custodianName: string | null
+      departmentId: string | null
+      locationId: string | null
+      custodyAcknowledgedAt: string | null
+    }>(
+      `SELECT id, asset_code AS \`assetCode\`, name, item_id AS \`itemId\`,
+              serial_number AS \`serialNumber\`, status,
+              custodian_user_id AS \`custodianUserId\`, custodian_name AS \`custodianName\`,
+              department_id AS \`departmentId\`, location_id AS \`locationId\`,
+              custody_acknowledged_at AS \`custodyAcknowledgedAt\`
+       FROM fixed_assets WHERE id = $1 FOR UPDATE`,
+      [input.assetId],
+    )
+    if (!asset) throw new AssetError('Asset not found.')
+    if (asset.custodyAcknowledgedAt) throw new AssetError('This assignment has already been acknowledged.')
+    if (asset.status !== 'pending_acknowledgement') {
+      throw new AssetError('This asset is not awaiting employee acknowledgement.')
+    }
+    if (asset.custodianUserId !== ctx.user.id) {
+      throw new AssetError('Only the employee named as the intended custodian can acknowledge this assignment.')
+    }
+
+    const timestamp = now()
+    await tx.query(
+      `UPDATE fixed_assets
+       SET status = 'assigned', custody_acknowledged_by = $1, custody_acknowledged_at = $2,
+           custody_acknowledgement_reference = $3, updated_at = $2
+       WHERE id = $4 AND status = 'pending_acknowledgement' AND custody_acknowledged_at IS NULL`,
+      [ctx.user.id, timestamp, input.reference, asset.id],
+    )
+
+    await tx.query(
+      `INSERT INTO asset_events
+        (asset_id, event_type, to_user_id, to_name, department_id, location_id, acknowledgement_reference,
+         reference_type, reference_id, details, performed_by, performed_at)
+       VALUES ($1,'assignment_acknowledged',$2,$3,$4,$5,$6,'asset_assignment',$7,$8,$2,$9)`,
+      [
+        asset.id,
+        ctx.user.id,
+        ctx.user.fullName,
+        asset.departmentId,
+        asset.locationId,
+        input.reference,
+        asset.id,
+        input.comments ?? 'Employee acknowledged receipt of the assigned fixed asset.',
+        timestamp,
+      ],
+    )
+
+    if (asset.serialNumber) {
+      await tx.query(
+        `UPDATE item_serial_numbers
+         SET status = 'issued', current_user_id = $1, current_location_id = NULL,
+             issue_date = $2, updated_at = $3
+         WHERE item_id = $4 AND serial_number = $5`,
+        [ctx.user.id, timestamp.slice(0, 10), timestamp, asset.itemId, asset.serialNumber],
+      )
+    }
+
+    await tx.query(
+      `UPDATE notifications SET read_at = $1
+       WHERE user_id = $2 AND type = 'asset_assignment' AND entity_type = 'fixed_asset'
+         AND entity_id = $3 AND read_at IS NULL`,
+      [timestamp, ctx.user.id, asset.id],
+    )
+    await writeAudit(
+      {
+        userId: ctx.user.id,
+        username: ctx.user.username,
+        action: 'ACKNOWLEDGEMENT_RECORDED',
+        entityType: 'fixed_asset',
+        entityId: asset.id,
+        oldValue: { status: 'pending_acknowledgement', custodyAcknowledgedAt: null },
+        newValue: {
+          status: 'assigned',
+          acknowledgedBy: ctx.user.id,
+          acknowledgedByName: ctx.user.fullName,
+          acknowledgedAt: timestamp,
+          acknowledgementReference: input.reference,
+          comments: input.comments,
+          serialNumber: asset.serialNumber,
+        },
+      },
+      tx.query,
+    )
+    return { assetCode: asset.assetCode, custodianName: asset.custodianName }
+  })
+}
+
+export function listMyAssets(userId: string) {
+  return sql<FixedAsset>(
+    `SELECT ${ASSET_COLS()} FROM fixed_assets a ${ASSET_JOINS}
+     WHERE a.custodian_user_id = $1
+       AND a.status IN ('pending_acknowledgement', 'assigned')
+     ORDER BY a.status = 'pending_acknowledgement' DESC, a.updated_at DESC`,
+    [userId],
+  )
+}
+
+export async function pendingAssetAcknowledgementCount(userId: string) {
+  const row = await sqlOne<{ count: number }>(
+    `SELECT count(*) AS count FROM fixed_assets
+     WHERE custodian_user_id = $1 AND status = 'pending_acknowledgement'`,
+    [userId],
+  )
+  return Number(row?.count ?? 0)
 }
 
 /** Return an asset from a clearance to store custody. */

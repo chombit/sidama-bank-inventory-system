@@ -12,20 +12,22 @@ export function Pagination({
   total,
   pageSize,
   noun = 'records',
+  paramKey = 'page',
 }: {
   page: number
   pageCount: number
   total: number
   pageSize: number
   noun?: string
+  paramKey?: string
 }) {
   const pathname = usePathname()
   const searchParams = useSearchParams()
 
   const href = (p: number) => {
     const next = new URLSearchParams(searchParams.toString())
-    if (p <= 1) next.delete('page')
-    else next.set('page', String(p))
+    if (p <= 1) next.delete(paramKey)
+    else next.set(paramKey, String(p))
     const qs = next.toString()
     return qs ? `${pathname}?${qs}` : pathname
   }

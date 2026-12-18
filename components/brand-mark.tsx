@@ -1,16 +1,18 @@
-import { Landmark } from 'lucide-react'
+import Image from 'next/image'
 import { cn } from '@/lib/utils'
 
 export function BrandMark({ inverted = false, compact = false }: { inverted?: boolean; compact?: boolean }) {
   return (
     <div className="flex items-center gap-2.5">
-      <span
-        className={cn(
-          'flex size-9 shrink-0 items-center justify-center rounded-md',
-          inverted ? 'bg-white/10 text-white' : 'bg-deep text-deep-foreground',
-        )}
-      >
-        <Landmark className="size-5" aria-hidden="true" />
+      <span className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-md">
+        <Image
+          src="/sidama-bank-logo.png"
+          alt=""
+          width={36}
+          height={36}
+          className="size-9 object-contain"
+          priority
+        />
       </span>
       {!compact && (
         <span className="flex flex-col leading-tight">

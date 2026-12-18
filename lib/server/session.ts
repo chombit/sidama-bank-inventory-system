@@ -3,9 +3,9 @@ import { createHash, randomBytes } from 'node:crypto'
 import { cookies, headers } from 'next/headers'
 import { cache } from 'react'
 import type { Permission } from '@/lib/rbac'
-import { ROLES } from '@/lib/rbac'
 import type { PublicUser, RoleId } from '@/lib/types'
 import { findUser, newId, now, sql, sqlOne, toPublicUser } from './db'
+import { findRole } from './roles'
 import { writeAudit } from './audit'
 import { ABSOLUTE_TIMEOUT_MS, IDLE_TIMEOUT_MS } from '@/lib/security-config'
 
@@ -97,8 +97,15 @@ export const getSession = cache(async (): Promise<SessionContext | null> => {
     return null
   }
 
+  // Roles and permissions are authoritative in the database. Archived roles and
+  // deleted assignments stop the session immediately.
+  const role = await findRole(user.roleId)
+  if (!role || role.status !== 'active') {
+    await sql(`DELETE FROM sessions WHERE token_hash = $1`, [tokenHash])
+    return null
+  }
+
   await sql(`UPDATE sessions SET last_activity_at = $1 WHERE token_hash = $2`, [now(), tokenHash])
-  const role = ROLES[user.roleId]
   return {
     user: toPublicUser(user),
     roleId: user.roleId,

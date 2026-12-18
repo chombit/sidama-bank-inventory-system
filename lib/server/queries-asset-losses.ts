@@ -5,6 +5,7 @@ import { writeAudit } from './audit'
 import { assertAssetBranchAccess } from './queries-assets'
 import { newId, now, sql, sqlOne, transaction } from './db'
 import { notifyUsers } from './notifications'
+import { usersWithPermission } from './roles'
 import type { SessionContext } from './session'
 
 function branchScope(ctx: SessionContext, column: string, params: unknown[]) {
@@ -108,9 +109,7 @@ export async function reportAssetLoss(
        VALUES ($1,'reported_missing',$2,'asset_loss',$3,$4,$5,$6)`,
       [asset.id, asset.custodian_user_id, id, input.circumstances, ctx.user.id, timestamp],
     )
-    const officers = await tx.query<{ id: string }>(
-      `SELECT id FROM users WHERE status = 'active' AND role_id IN ('asset_management_officer','internal_auditor','facility_management_officer')`,
-    )
+    const officers = await usersWithPermission('assets.loss.investigate', {}, tx)
     await notifyUsers(tx, officers.map((row) => row.id), {
       type: 'asset_loss',
       title: `Asset ${asset.asset_code} reported ${input.lossType}`,

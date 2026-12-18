@@ -69,7 +69,7 @@ function branchScope(ctx: SessionContext, column: string, filters: ReportFilters
 
 /** Department heads only see assets in their department; wider roles are branch-scoped. */
 function assetScope(ctx: SessionContext, alias: string, filters: ReportFilters, params: unknown[]) {
-  if (!can(ctx, 'scope.all_branches') && ctx.user.roleId === 'department_head' && ctx.user.departmentId) {
+  if (!can(ctx, 'scope.all_branches') && can(ctx, 'scope.department') && ctx.user.departmentId) {
     params.push(ctx.user.departmentId)
     return `${alias}.department_id = $${params.length}`
   }
@@ -1143,7 +1143,7 @@ export async function myTasks(ctx: SessionContext): Promise<TaskItem[]> {
     for (const request of requests) {
       if (request.requesterId === ctx.user.id) continue
       const level = request.status === 'pending_first' ? 1 : 2
-      if (!canApproveAtLevel(ctx.user.roleId, level)) continue
+      if (!canApproveAtLevel(ctx.permissions, level)) continue
       tasks.push({
         id: `request-${request.id}`,
         category: 'Request approval',
@@ -1175,7 +1175,7 @@ export async function myTasks(ctx: SessionContext): Promise<TaskItem[]> {
   for (const transfer of transfers) {
     const isReceivingHead =
       ctx.user.departmentId === transfer.toDepartmentId &&
-      (ctx.user.roleId === 'department_head' || ctx.user.roleId === 'branch_manager')
+      can(ctx, 'assets.transfer.approve')
     const isReceivingUser = ctx.user.id === transfer.toUserId
     if (transfer.status === 'pending_receiving_approval' && (can(ctx, 'assets.transfer') || isReceivingHead)) {
       tasks.push({
@@ -1203,7 +1203,7 @@ export async function myTasks(ctx: SessionContext): Promise<TaskItem[]> {
 
   const maintenance = await listAssetMaintenance(ctx)
   for (const record of maintenance) {
-    if (record.status === 'pending_authority' && ctx.user.roleId === 'approving_authority') {
+    if (record.status === 'pending_authority' && can(ctx, 'assets.maintenance.approve')) {
       tasks.push({
         id: `maintenance-${record.id}`,
         category: 'Repair approval',
@@ -1229,15 +1229,15 @@ export async function myTasks(ctx: SessionContext): Promise<TaskItem[]> {
     }
   }
 
-  if (can(ctx, 'assets.manage') || ctx.user.roleId === 'approving_authority') {
+  if (can(ctx, 'assets.manage') || can(ctx, 'assets.loss.approve')) {
     const losses = await listAssetLosses(ctx)
     for (const record of losses) {
       if (!['reported', 'investigating'].includes(record.status)) continue
-      const allowed = can(ctx, 'assets.manage') || ctx.user.roleId === 'approving_authority'
+      const allowed = can(ctx, 'assets.manage') || can(ctx, 'assets.loss.approve')
       if (!allowed) continue
       tasks.push({
         id: `loss-${record.id}`,
-        category: ctx.user.roleId === 'approving_authority' ? 'Loss decision' : 'Loss investigation',
+        category: can(ctx, 'assets.loss.approve') ? 'Loss decision' : 'Loss investigation',
         reference: record.reference,
         description: `${record.assetCode} ${record.assetName} · ${label(record.status)}`,
         ageDays: daysSince(record.reportedAt),
@@ -1247,10 +1247,10 @@ export async function myTasks(ctx: SessionContext): Promise<TaskItem[]> {
     }
   }
 
-  if (can(ctx, 'assets.dispose') || ctx.user.roleId === 'approving_authority') {
+  if (can(ctx, 'assets.dispose') || can(ctx, 'assets.disposal.approve')) {
     const disposals = await listAssetDisposals(ctx)
     for (const record of disposals) {
-      const canDecide = ctx.user.roleId === 'approving_authority' && record.requestedBy !== ctx.user.id
+      const canDecide = can(ctx, 'assets.disposal.approve') && record.requestedBy !== ctx.user.id
       if (record.status === 'pending' && canDecide) {
         tasks.push({
           id: `disposal-${record.id}`,
@@ -1276,7 +1276,7 @@ export async function myTasks(ctx: SessionContext): Promise<TaskItem[]> {
     }
   }
 
-  if (can(ctx, 'assets.verify') || ctx.user.roleId === 'approving_authority') {
+  if (can(ctx, 'assets.verify') || can(ctx, 'assets.verification.approve')) {
     const rounds = await listVerificationRounds(ctx)
     for (const round of rounds) {
       if (can(ctx, 'assets.verify') && round.status === 'counting') {
@@ -1290,7 +1290,7 @@ export async function myTasks(ctx: SessionContext): Promise<TaskItem[]> {
           status: round.status,
         })
       }
-      if (ctx.user.roleId === 'approving_authority' && round.status === 'reconciled' && round.createdBy !== ctx.user.id) {
+      if (can(ctx, 'assets.verification.approve') && round.status === 'reconciled' && round.createdBy !== ctx.user.id) {
         tasks.push({
           id: `verification-lock-${round.id}`,
           category: 'Verification approval',

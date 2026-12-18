@@ -39,7 +39,7 @@ const STATUS_TONES: Record<MaintenanceStatus, Tone> = {
 export default async function MaintenancePage({ searchParams }: { searchParams: SearchParams }) {
   const ctx = await requirePermission('assets.view', 'asset_maintenance')
   const canMaintain = can(ctx, 'assets.maintenance')
-  const canApprove = ctx.user.roleId === 'approving_authority'
+  const canApprove = can(ctx, 'assets.maintenance.approve')
 
   const params = await searchParams
   const status = param(params, 'status')

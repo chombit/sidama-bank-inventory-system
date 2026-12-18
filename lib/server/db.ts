@@ -40,10 +40,14 @@ export const getPool = () => {
   if (!globalForDb.__sidamaPool) {
     const created = createPool(poolOptions())
     // Keep server-side NOW()/CURRENT_TIMESTAMP values in UTC to match the JS clock.
-    // The promise pool emits the underlying callback-style connection here, so use
-    // the callback form rather than treating the query result as a promise.
-    created.on('connection', (connection) => {
-      connection.query("SET time_zone = '+00:00'", () => undefined)
+    // The promise pool's 'connection' event is inherited from the callback-style core
+    // pool, but its types describe a promise connection. Subscribe on the core pool
+    // directly so the callback overload of query() is used and the session time zone
+    // is set on every new physical connection.
+    created.pool.on('connection', (connection) => {
+      connection.query("SET time_zone = '+00:00'", (error) => {
+        if (error) console.error('Failed to set MySQL session time zone:', error)
+      })
     })
     globalForDb.__sidamaPool = created
   }
@@ -100,6 +104,19 @@ function normaliseRow(row: RowDataPacket): Record<string, unknown> {
         key === 'issuedQuantity' ||
         key === 'available' ||
         key === 'acquisitionCost' ||
+        key === 'capitalizedCost' ||
+        key === 'residualValue' ||
+        key === 'accumulatedDepreciation' ||
+        key === 'netBookValue' ||
+        key === 'openingNbv' ||
+        key === 'depreciationAmount' ||
+        key === 'accumulatedAfter' ||
+        key === 'nbvAfter' ||
+        key === 'amount' ||
+        key === 'amountTotal' ||
+        key === 'adjustment' ||
+        key === 'impairmentAmount' ||
+        key === 'revisedCarrying' ||
         key === 'repairCost' ||
         key === 'expectedQuantity' ||
         key === 'countedQuantity') &&
@@ -133,20 +150,30 @@ export interface SqlRunner {
   queryOne<T>(text: string, params?: unknown[]): Promise<T | null>
 }
 
+/**
+ * Build the PostgreSQL-style runner the app uses around a single MySQL
+ * connection. Exposed so a caller that owns the connection (for example a
+ * verification script) can run the same transaction-scoped queries.
+ */
+export function createSqlRunner(connection: {
+  query: (statement: string, values?: unknown[]) => Promise<unknown>
+}): SqlRunner {
+  const query = async <Row>(text: string, params: unknown[] = []) => {
+    const { statement, values } = toMysql(text, params)
+    const [rows] = (await connection.query(statement, values)) as unknown as [RowDataPacket[], unknown]
+    if (!Array.isArray(rows)) return [] as Row[]
+    return rows.map(normaliseRow) as Row[]
+  }
+  return {
+    query,
+    queryOne: async <Row>(text: string, params: unknown[] = []) => (await query<Row>(text, params))[0] ?? null,
+  }
+}
+
 /** Runs a set of queries on one connection inside a transaction. */
 export async function transaction<T>(work: (tx: SqlRunner) => Promise<T>): Promise<T> {
   const connection = await getPool().getConnection()
-  const tx: SqlRunner = {
-    async query<Row>(text: string, params: unknown[] = []) {
-      const { statement, values } = toMysql(text, params)
-      const [rows] = (await connection.query(statement, values)) as unknown as [RowDataPacket[], unknown]
-      if (!Array.isArray(rows)) return [] as Row[]
-      return rows.map(normaliseRow) as Row[]
-    },
-    async queryOne<Row>(text: string, params: unknown[] = []) {
-      return (await tx.query<Row>(text, params))[0] ?? null
-    },
-  }
+  const tx = createSqlRunner(connection)
   try {
     await connection.beginTransaction()
     const result = await work(tx)

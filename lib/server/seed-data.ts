@@ -1,7 +1,8 @@
 import 'server-only'
 import type { Branch, Department, Item, Location, StockBalance, User } from '@/lib/types'
 
-// scrypt hash of the demo password "Sidama@2026" (same value as db/seed.sql)
+// scrypt hash of the local demo password (same value as db/seed.sql).
+// The password itself comes from IAMS_DEMO_PASSWORD and is never committed.
 export const SEED_PASSWORD_HASH =
   'scrypt$5b1d4a0f7c3e9a2b6d8f1e4c7a9b2d3e$23ab57e9ff2fac0d76ab672947100f86f2c5ca5fde6bc11552a402ca206a97aa744e26c9a5b6127a9d9cc646a40a9b6d5aa8be96837c012ba32abc2bf4c8cbf1'
 
@@ -81,6 +82,7 @@ export const seedUsers: User[] = [
   user('u_store_ho', 'Dawit Alemu', 'store.ho', 'storekeeper', 'br_ho', 'dp_fm'),
   user('u_store_hws', 'Selamawit Desta', 'store.hws', 'storekeeper', 'br_hws', 'dp_hws_ops'),
   user('u_bm_hws', 'Getachew Tilahun', 'manager.hws', 'branch_manager', 'br_hws', 'dp_hws_ops'),
+  user('u_dh_hws', 'Mekdes Tadesse', 'department.head', 'department_head', 'br_hws', 'dp_hws_cs'),
   user('u_bm_yrg', 'Almaz Tesfaye', 'manager.yrg', 'branch_manager', 'br_yrg', 'dp_yrg_ops'),
   user('u_dh_fin', 'Yonas Girma', 'head.finance', 'department_head', 'br_ho', 'dp_fin'),
   user('u_emp', 'Hanna Wolde', 'employee.hws', 'employee', 'br_hws', 'dp_hws_cs'),

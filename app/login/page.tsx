@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { redirect } from 'next/navigation'
 import { Boxes, Building2, ShieldCheck } from 'lucide-react'
 import { getSession } from '@/lib/server/session'
+import { DEMO_ACCOUNTS, demoAccountsEnabled, getDemoPassword } from '@/lib/server/demo-accounts'
 import { LoginForm } from '@/components/auth/login-form'
 import { BrandMark } from '@/components/brand-mark'
 
@@ -16,6 +17,8 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   if (await getSession()) redirect('/')
   const { reason } = await searchParams
   const notice = reason ? NOTICES[reason] : undefined
+  // Decided on the server: demo credentials are never sent to a production client.
+  const showDemoAccounts = demoAccountsEnabled()
 
   return (
     <main className="flex min-h-svh">
@@ -56,20 +59,11 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             <h2 className="text-2xl font-semibold text-deep">Sign in</h2>
             <p className="text-sm text-muted-foreground">Use your Sidama Bank staff credentials.</p>
           </div>
-          <LoginForm notice={notice} />
-          <div className="rounded-lg border bg-card p-4 text-xs leading-relaxed text-muted-foreground">
-            <p className="font-medium text-foreground">Demo accounts</p>
-            <p className="mt-1">
-              Password for all: <code className="font-mono text-foreground">Sidama@2026</code>
-            </p>
-            <p className="mt-1">
-              <code className="font-mono">admin</code>, <code className="font-mono">asset.officer</code>,{' '}
-              <code className="font-mono">approving.authority</code>, <code className="font-mono">hr.officer</code>,{' '}
-              <code className="font-mono">store.hws</code>, <code className="font-mono">manager.hws</code>,{' '}
-              <code className="font-mono">employee.hws</code>, <code className="font-mono">auditor</code>,{' '}
-              <code className="font-mono">itsecurity</code>
-            </p>
-          </div>
+          <LoginForm
+            notice={notice}
+            demoAccounts={showDemoAccounts ? DEMO_ACCOUNTS : undefined}
+            demoPassword={showDemoAccounts ? getDemoPassword() : undefined}
+          />
         </div>
       </section>
     </main>

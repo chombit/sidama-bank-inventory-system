@@ -14,6 +14,7 @@ import { NativeSelect } from '@/components/data/native-select';
 interface GRVFormProps {
   locations: { id: string; name: string }[];
   items: { id: string; name: string; itemCode: string; unitOfMeasurement: string }[];
+  suppliers: { id: string; name: string }[];
   purchaseReceipts: {
     id: string;
     receiptNumber: string;
@@ -22,29 +23,68 @@ interface GRVFormProps {
 }
 
 type GRVFormStatus = 'pending' | 'inspected' | 'accepted';
+type ItemType = 'consumable' | 'fixed_asset';
+
+interface NewItemDetails {
+  category: string;
+  itemType: ItemType;
+  description: string;
+  hasSerialNumbers: boolean;
+}
 
 interface LineItem {
   itemId: string;
+  itemQuery: string;
   quantity: string;
+  unit: string;
   serialNumbers: string;
   conditionNotes: string;
+  newItem: NewItemDetails;
 }
+
+const UNIT_SUGGESTIONS = [
+  'Pieces',
+  'Boxes',
+  'Sets',
+  'Packs',
+  'Litres',
+  'Kilograms',
+  'Reams',
+  'Cartons',
+  'Units',
+  'Rolls',
+  'Booklets',
+  'Pads',
+  'Jerrycans',
+];
 
 function emptyLineItem(): LineItem {
   return {
     itemId: '',
+    itemQuery: '',
     quantity: '',
+    unit: '',
     serialNumbers: '',
     conditionNotes: '',
+    newItem: {
+      category: 'General',
+      itemType: 'consumable',
+      description: '',
+      hasSerialNumbers: false,
+    },
   };
 }
 
-export function GRVForm({ locations, items, purchaseReceipts }: GRVFormProps) {
+function itemLabel(item: { itemCode: string; name: string }) {
+  return `${item.itemCode} - ${item.name}`;
+}
+
+export function GRVForm({ locations, items, suppliers, purchaseReceipts }: GRVFormProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState('');
 
-  const [receiptId, setReceiptId] = useState('');
+  const [receiptReference, setReceiptReference] = useState('');
   const [supplierName, setSupplierName] = useState('');
   const [receivedDate, setReceivedDate] = useState(
     new Date().toISOString().split('T')[0],
@@ -63,17 +103,53 @@ export function GRVForm({ locations, items, purchaseReceipts }: GRVFormProps) {
     setLineItems(lineItems.filter((_, i) => i !== index));
   };
 
-  const updateLineItem = (index: number, field: keyof LineItem, value: string) => {
+  const updateLineItem = <K extends keyof LineItem>(
+    index: number,
+    field: K,
+    value: LineItem[K],
+  ) => {
     const updated = [...lineItems];
     updated[index] = { ...updated[index], [field]: value };
     setLineItems(updated);
   };
 
+  const updateNewItem = <K extends keyof NewItemDetails>(
+    index: number,
+    field: K,
+    value: NewItemDetails[K],
+  ) => {
+    const updated = [...lineItems];
+    updated[index] = {
+      ...updated[index],
+      newItem: { ...updated[index].newItem, [field]: value },
+    };
+    setLineItems(updated);
+  };
+
+  const resolveCatalogueItem = (value: string) => {
+    const normalised = value.trim().toLowerCase();
+    if (!normalised) return undefined;
+    return (
+      items.find((item) => itemLabel(item).toLowerCase() === normalised) ??
+      items.find((item) => item.itemCode.toLowerCase() === normalised) ??
+      items.find((item) => item.name.toLowerCase() === normalised)
+    );
+  };
+
+  const handleItemQueryChange = (index: number, value: string) => {
+    const match = resolveCatalogueItem(value);
+    const updated = [...lineItems];
+    updated[index] = {
+      ...updated[index],
+      itemQuery: value,
+      itemId: match?.id ?? '',
+      unit: match ? match.unitOfMeasurement : updated[index].unit,
+    };
+    setLineItems(updated);
+  };
+
   const loadPurchaseReceiptItems = (prId: string) => {
-    if (!prId) {
-      setSupplierName('');
-      return;
-    }
+    if (!prId) return;
 
     startTransition(async () => {
       const result = await getPurchaseReceiptItemsAction(prId);
@@ -83,17 +159,35 @@ export function GRVForm({ locations, items, purchaseReceipts }: GRVFormProps) {
       }
 
       const receipt = purchaseReceipts.find((pr) => pr.id === prId);
-      setSupplierName(receipt?.supplierName ?? '');
+      if (receipt?.supplierName) setSupplierName(receipt.supplierName);
 
-      setLineItems(
-        result.items.map((item) => ({
-          itemId: item.itemId,
-          quantity: String(item.quantity),
-          serialNumbers: '',
-          conditionNotes: '',
-        })),
-      );
+      if (result.items.length > 0) {
+        setLineItems(
+          result.items.map((item) => ({
+            itemId: item.itemId,
+            itemQuery: itemLabel({ itemCode: item.itemCode, name: item.itemName }),
+            quantity: String(item.quantity),
+            unit: item.unitOfMeasurement,
+            serialNumbers: '',
+            conditionNotes: '',
+            newItem: {
+              category: 'General',
+              itemType: 'consumable',
+              description: '',
+              hasSerialNumbers: false,
+            },
+          })),
+        );
+      }
     });
+  };
+
+  const handleReceiptChange = (value: string) => {
+    setReceiptReference(value);
+    const match = purchaseReceipts.find(
+      (receipt) => receipt.receiptNumber.toLowerCase() === value.trim().toLowerCase(),
+    );
+    if (match) loadPurchaseReceiptItems(match.id);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -105,8 +199,11 @@ export function GRVForm({ locations, items, purchaseReceipts }: GRVFormProps) {
       return;
     }
 
-    if (lineItems.length === 0 || lineItems.some((item) => !item.itemId)) {
-      setError('Please add at least one valid item');
+    if (
+      lineItems.length === 0 ||
+      lineItems.some((item) => !item.itemId && !item.itemQuery.trim())
+    ) {
+      setError('Each line needs a catalogue item or a new item name');
       return;
     }
 
@@ -117,11 +214,22 @@ export function GRVForm({ locations, items, purchaseReceipts }: GRVFormProps) {
         setError('Each quantity must be a whole number greater than 0');
         return;
       }
+
+      if (!item.itemId && !item.newItem.category.trim()) {
+        setError('Enter a category for every new item');
+        return;
+      }
+
+      if (item.unit.trim().length > 40) {
+        setError('Units of measurement cannot exceed 40 characters');
+        return;
+      }
     }
 
     startTransition(async () => {
       const formData = new FormData();
-      if (receiptId) formData.append('receiptId', receiptId);
+      formData.append('receiptReference', receiptReference.trim());
+      formData.append('supplierName', supplierName.trim());
       formData.append('receivedDate', receivedDate);
       formData.append('locationId', locationId);
       formData.append('status', status);
@@ -130,13 +238,23 @@ export function GRVForm({ locations, items, purchaseReceipts }: GRVFormProps) {
         'items',
         JSON.stringify(
           lineItems.map((item) => ({
-            itemId: item.itemId,
+            itemId: item.itemId || null,
+            itemName: item.itemId ? null : item.itemQuery.trim(),
             quantity: Number(item.quantity),
+            unitOfMeasurement: item.unit.trim(),
             serialNumbers: item.serialNumbers
               .split(',')
               .map((value) => value.trim())
               .filter(Boolean),
             conditionNotes: item.conditionNotes,
+            newItem: item.itemId
+              ? null
+              : {
+                  category: item.newItem.category.trim(),
+                  itemType: item.newItem.itemType,
+                  description: item.newItem.description.trim(),
+                  hasSerialNumbers: item.newItem.hasSerialNumbers,
+                },
           })),
         ),
       );
@@ -154,6 +272,31 @@ export function GRVForm({ locations, items, purchaseReceipts }: GRVFormProps) {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
+      <datalist id="grv-receipt-options">
+        {purchaseReceipts.map((receipt) => (
+          <option key={receipt.id} value={receipt.receiptNumber}>
+            {receipt.supplierName ?? ''}
+          </option>
+        ))}
+      </datalist>
+      <datalist id="grv-supplier-options">
+        {suppliers.map((supplier) => (
+          <option key={supplier.id} value={supplier.name} />
+        ))}
+      </datalist>
+      <datalist id="grv-item-options">
+        {items.map((item) => (
+          <option key={item.id} value={itemLabel(item)}>
+            {item.unitOfMeasurement}
+          </option>
+        ))}
+      </datalist>
+      <datalist id="grv-unit-options">
+        {UNIT_SUGGESTIONS.map((unit) => (
+          <option key={unit} value={unit} />
+        ))}
+      </datalist>
+
       {error && (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>
@@ -169,22 +312,19 @@ export function GRVForm({ locations, items, purchaseReceipts }: GRVFormProps) {
         <CardContent className="space-y-4">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div>
-              <Label htmlFor="receipt_id">Purchase Receipt (Optional)</Label>
-              <NativeSelect
-                id="receipt_id"
-                value={receiptId}
-                onChange={(e) => {
-                  setReceiptId(e.target.value);
-                  loadPurchaseReceiptItems(e.target.value);
-                }}
-              >
-                <option value="">-- Select Purchase Receipt --</option>
-                {purchaseReceipts.map((receipt) => (
-                  <option key={receipt.id} value={receipt.id}>
-                    {receipt.receiptNumber}
-                  </option>
-                ))}
-              </NativeSelect>
+              <Label htmlFor="receipt_reference">Purchase Receipt (Optional)</Label>
+              <Input
+                id="receipt_reference"
+                list="grv-receipt-options"
+                value={receiptReference}
+                onChange={(e) => handleReceiptChange(e.target.value)}
+                placeholder="e.g. PR-2026-0001 or supplier invoice reference"
+                autoComplete="off"
+              />
+              <p className="mt-1 text-xs text-muted-foreground">
+                Type any reference. Choosing an existing receipt number also pre-fills its
+                supplier and lines.
+              </p>
             </div>
 
             <div>
@@ -233,9 +373,18 @@ export function GRVForm({ locations, items, purchaseReceipts }: GRVFormProps) {
             </div>
 
             <div className="md:col-span-2">
-              <Label>Supplier</Label>
-              <p className="flex h-8 items-center rounded-lg border border-input bg-muted/40 px-2.5 text-sm text-muted-foreground">
-                {supplierName || 'Derived from the selected purchase receipt'}
+              <Label htmlFor="supplier_name">Supplier</Label>
+              <Input
+                id="supplier_name"
+                list="grv-supplier-options"
+                value={supplierName}
+                onChange={(e) => setSupplierName(e.target.value)}
+                placeholder="Type or choose the supplier name"
+                autoComplete="off"
+              />
+              <p className="mt-1 text-xs text-muted-foreground">
+                Existing supplier names are linked automatically; a new name is saved on this GRV
+                without creating a duplicate supplier record.
               </p>
             </div>
           </div>
@@ -270,7 +419,8 @@ export function GRVForm({ locations, items, purchaseReceipts }: GRVFormProps) {
         <CardContent>
           <div className="space-y-4">
             {lineItems.map((item, index) => {
-              const selectedItem = items.find((catalogueItem) => catalogueItem.id === item.itemId);
+              const matchedItem = items.find((catalogueItem) => catalogueItem.id === item.itemId);
+              const isNewItem = !item.itemId && item.itemQuery.trim().length > 0;
 
               return (
                 <div key={index} className="space-y-3 rounded-lg border p-4">
@@ -290,28 +440,37 @@ export function GRVForm({ locations, items, purchaseReceipts }: GRVFormProps) {
 
                   <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
                     <div className="col-span-2">
-                      <Label>
+                      <Label htmlFor={`item_${index}`}>
                         Item <span className="text-red-500">*</span>
                       </Label>
-                      <NativeSelect
-                        value={item.itemId}
-                        onChange={(e) => updateLineItem(index, 'itemId', e.target.value)}
+                      <Input
+                        id={`item_${index}`}
+                        list="grv-item-options"
+                        value={item.itemQuery}
+                        onChange={(e) => handleItemQueryChange(index, e.target.value)}
+                        placeholder="Search catalogue by code or name, or type a new item"
+                        autoComplete="off"
                         required
-                      >
-                        <option value="">-- Select Item --</option>
-                        {items.map((catalogueItem) => (
-                          <option key={catalogueItem.id} value={catalogueItem.id}>
-                            {catalogueItem.itemCode} - {catalogueItem.name}
-                          </option>
-                        ))}
-                      </NativeSelect>
+                      />
+                      {matchedItem ? (
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          Matched catalogue item {matchedItem.itemCode}. Its existing record will
+                          be reused.
+                        </p>
+                      ) : isNewItem ? (
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          No catalogue item called “{item.itemQuery.trim()}”. It will be registered
+                          when the GRV is saved.
+                        </p>
+                      ) : null}
                     </div>
 
                     <div>
-                      <Label>
+                      <Label htmlFor={`quantity_${index}`}>
                         Quantity <span className="text-red-500">*</span>
                       </Label>
                       <Input
+                        id={`quantity_${index}`}
                         type="number"
                         min="1"
                         step="1"
@@ -322,15 +481,21 @@ export function GRVForm({ locations, items, purchaseReceipts }: GRVFormProps) {
                     </div>
 
                     <div>
-                      <Label>Unit</Label>
-                      <p className="flex h-8 items-center rounded-lg border border-input bg-muted/40 px-2.5 text-sm text-muted-foreground">
-                        {selectedItem?.unitOfMeasurement || '—'}
-                      </p>
+                      <Label htmlFor={`unit_${index}`}>Unit</Label>
+                      <Input
+                        id={`unit_${index}`}
+                        list="grv-unit-options"
+                        value={item.unit}
+                        onChange={(e) => updateLineItem(index, 'unit', e.target.value)}
+                        placeholder="Pieces, Boxes, Packs…"
+                        autoComplete="off"
+                      />
                     </div>
 
                     <div className="col-span-2">
-                      <Label>Serial Numbers</Label>
+                      <Label htmlFor={`serials_${index}`}>Serial Numbers</Label>
                       <Input
+                        id={`serials_${index}`}
                         value={item.serialNumbers}
                         onChange={(e) => updateLineItem(index, 'serialNumbers', e.target.value)}
                         placeholder="Comma-separated, if applicable"
@@ -338,9 +503,63 @@ export function GRVForm({ locations, items, purchaseReceipts }: GRVFormProps) {
                     </div>
                   </div>
 
+                  {isNewItem && (
+                    <div className="space-y-3 rounded-lg border border-dashed p-3">
+                      <p className="text-sm font-medium">Register new catalogue item</p>
+                      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                        <div>
+                          <Label htmlFor={`new_category_${index}`}>
+                            Category <span className="text-red-500">*</span>
+                          </Label>
+                          <Input
+                            id={`new_category_${index}`}
+                            value={item.newItem.category}
+                            onChange={(e) => updateNewItem(index, 'category', e.target.value)}
+                            placeholder="e.g. Stationery"
+                            required
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor={`new_type_${index}`}>Item Type</Label>
+                          <NativeSelect
+                            id={`new_type_${index}`}
+                            value={item.newItem.itemType}
+                            onChange={(e) =>
+                              updateNewItem(index, 'itemType', e.target.value as ItemType)
+                            }
+                          >
+                            <option value="consumable">Consumable</option>
+                            <option value="fixed_asset">Fixed asset</option>
+                          </NativeSelect>
+                        </div>
+                        <div className="md:col-span-2">
+                          <Label htmlFor={`new_description_${index}`}>Description</Label>
+                          <Input
+                            id={`new_description_${index}`}
+                            value={item.newItem.description}
+                            onChange={(e) => updateNewItem(index, 'description', e.target.value)}
+                            placeholder="Model, specification or other detail (optional)"
+                          />
+                        </div>
+                      </div>
+                      <label className="flex items-center gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          className="size-4 rounded border-input"
+                          checked={item.newItem.hasSerialNumbers}
+                          onChange={(e) =>
+                            updateNewItem(index, 'hasSerialNumbers', e.target.checked)
+                          }
+                        />
+                        Track individual serial numbers for this item
+                      </label>
+                    </div>
+                  )}
+
                   <div>
-                    <Label>Condition Notes</Label>
+                    <Label htmlFor={`condition_${index}`}>Condition Notes</Label>
                     <Input
+                      id={`condition_${index}`}
                       value={item.conditionNotes}
                       onChange={(e) => updateLineItem(index, 'conditionNotes', e.target.value)}
                       placeholder="Notes about this item's condition..."

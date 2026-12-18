@@ -110,7 +110,7 @@ const lockSchema = z.object({
 export async function lockVerificationAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const ctx = await authorizeAction('assets.view', 'verification_round')
   if (!ctx) return UNAUTHORIZED
-  if (ctx.user.roleId !== 'approving_authority') {
+  if (!ctx.permissions.includes('assets.verification.approve')) {
     return { status: 'error', message: 'Only the Approving Authority can lock a verification round.' }
   }
   const parsed = lockSchema.safeParse(formObject(formData))

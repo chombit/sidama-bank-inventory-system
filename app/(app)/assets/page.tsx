@@ -29,9 +29,12 @@ const STATUS_TONES: Record<AssetStatus, Tone> = {
   assigned: 'success',
   transfer_pending: 'info',
   under_maintenance: 'warning',
+  pending_inspection: 'warning',
+  pending_disposal: 'warning',
   reported_missing: 'critical',
   written_off_lost: 'critical',
   disposed: 'neutral',
+  pending_acknowledgement: 'warning',
 }
 
 export default async function AssetsPage({ searchParams }: { searchParams: SearchParams }) {
@@ -153,15 +156,17 @@ export default async function AssetsPage({ searchParams }: { searchParams: Searc
               <TableBody>
                 {page.rows.map((asset) => (
                   <TableRow key={asset.id}>
-                    <TableCell className="pl-4 font-mono text-sm">{asset.assetCode}</TableCell>
+                    <TableCell className="pl-4 font-mono text-sm">
+                      <Link href={`/assets/${asset.id}`} className="text-brand hover:underline">{asset.assetCode}</Link>
+                    </TableCell>
                     <TableCell>
-                      <div className="flex flex-col">
+                      <Link href={`/assets/${asset.id}`} className="flex flex-col hover:underline">
                         <span className="font-medium">{asset.name}</span>
                         <span className="text-xs text-muted-foreground">
                           {asset.category}
                           {asset.makeModel ? ` · ${asset.makeModel}` : ''}
                         </span>
-                      </div>
+                      </Link>
                     </TableCell>
                     <TableCell>
                       <div className="flex flex-col">

@@ -2,7 +2,8 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { Plus } from 'lucide-react'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 import { Input } from '@/components/ui/input'
 import { PageHeader } from '@/components/data/page-header'
 import { DataCard, EmptyState } from '@/components/data/data-card'
@@ -82,10 +83,10 @@ export default async function GRVPage({ searchParams }: { searchParams: SearchPa
         description="ገቢ ደረሰኝ - Track goods received against purchase receipts."
         actions={
           canManage && (
-            <Button render={<Link href="/grv/new" />}>
+            <Link href="/grv/new" className={cn(buttonVariants())}>
               <Plus className="size-4" />
               New GRV
-            </Button>
+            </Link>
           )
         }
       />
@@ -170,9 +171,9 @@ export default async function GRVPage({ searchParams }: { searchParams: SearchPa
             Apply dates
           </Button>
           {(filters.dateFrom || filters.dateTo) && (
-            <Button variant="ghost" size="sm" render={<Link href={clearDatesHref} />}>
+            <Link href={clearDatesHref} className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }))}>
               Clear dates
-            </Button>
+            </Link>
           )}
         </form>
 
@@ -216,18 +217,7 @@ export default async function GRVPage({ searchParams }: { searchParams: SearchPa
                     <TableCell>{formatDate(grv.receivedDate)}</TableCell>
                     <TableCell>{grv.locationName}</TableCell>
                     <TableCell>{grv.supplierName || '—'}</TableCell>
-                    <TableCell>
-                      {grv.receiptId && grv.receiptNumber ? (
-                        <Link
-                          href={`/purchases/${grv.receiptId}`}
-                          className="text-brand hover:underline"
-                        >
-                          {grv.receiptNumber}
-                        </Link>
-                      ) : (
-                        '—'
-                      )}
-                    </TableCell>
+                    <TableCell>{grv.receiptNumber || '—'}</TableCell>
                     <TableCell className="text-right tabular-nums">{grv.totalItems}</TableCell>
                     <TableCell>{grv.receivedByName}</TableCell>
                     <TableCell>
@@ -236,9 +226,12 @@ export default async function GRVPage({ searchParams }: { searchParams: SearchPa
                       </Pill>
                     </TableCell>
                     <TableCell className="pr-4">
-                      <Button variant="outline" size="sm" render={<Link href={`/grv/${grv.id}`} />}>
+                      <Link
+                        href={`/grv/${grv.id}`}
+                        className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))}
+                      >
                         View
-                      </Button>
+                      </Link>
                     </TableCell>
                   </TableRow>
                 ))}

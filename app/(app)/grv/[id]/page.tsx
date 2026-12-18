@@ -3,7 +3,8 @@ import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import { ArrowLeft, CheckCircle, Trash2, XCircle } from 'lucide-react'
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Separator } from '@/components/ui/separator'
 import { Pill, type Tone } from '@/components/data/status-badge'
@@ -107,9 +108,13 @@ export default async function GRVDetailPage({ params }: { params: Promise<{ id: 
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-4">
-          <Button variant="ghost" size="icon" render={<Link href="/grv" />} aria-label="Back to GRVs">
+          <Link
+            href="/grv"
+            aria-label="Back to GRVs"
+            className={cn(buttonVariants({ variant: 'ghost', size: 'icon' }))}
+          >
             <ArrowLeft className="size-5" />
-          </Button>
+          </Link>
           <div>
             <div className="flex items-center gap-3">
               <h1 className="text-2xl font-semibold tracking-tight text-deep">{grv.grvNumber}</h1>
@@ -155,16 +160,7 @@ export default async function GRVDetailPage({ params }: { params: Promise<{ id: 
             </div>
             <div>
               <p className="text-sm text-muted-foreground">Purchase Receipt</p>
-              {grv.receiptId && grv.receiptNumber ? (
-                <Link
-                  href={`/purchases/${grv.receiptId}`}
-                  className="font-medium text-brand hover:underline"
-                >
-                  {grv.receiptNumber}
-                </Link>
-              ) : (
-                <p className="font-medium">—</p>
-              )}
+              <p className="font-medium">{grv.receiptNumber || '—'}</p>
             </div>
             <div>
               <p className="text-sm text-muted-foreground">Created At</p>

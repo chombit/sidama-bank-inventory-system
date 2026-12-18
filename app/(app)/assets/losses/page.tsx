@@ -29,7 +29,7 @@ const STATUS_TONES: Record<AssetLossStatus, Tone> = {
 export default async function AssetLossesPage({ searchParams }: { searchParams: SearchParams }) {
   const ctx = await requirePermission('assets.view', 'asset_losses')
   const canInvestigate = can(ctx, 'assets.manage')
-  const canDecide = ctx.user.roleId === 'approving_authority'
+  const canDecide = can(ctx, 'assets.loss.approve')
 
   const params = await searchParams
   const status = param(params, 'status')

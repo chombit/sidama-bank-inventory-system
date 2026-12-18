@@ -2,7 +2,8 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { ArrowLeft, Download } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { buttonVariants } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 import { PageHeader } from '@/components/data/page-header'
 import { DataCard, EmptyState } from '@/components/data/data-card'
 import { Pagination } from '@/components/data/pagination'
@@ -92,10 +93,10 @@ export default async function ReportDetailPage({
         description={`${report.code} · ${report.description}`}
         actions={
           can(ctx, 'reports.export') ? (
-            <Button variant="outline" size="sm" render={<a href={exportHref} />}>
+            <a href={exportHref} className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))}>
               <Download className="size-4" aria-hidden="true" />
               Export CSV
-            </Button>
+            </a>
           ) : undefined
         }
       />

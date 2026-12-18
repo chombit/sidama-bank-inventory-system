@@ -11,7 +11,9 @@ import { can } from './access'
 import { writeAudit } from './audit'
 import { newId, now, sql, sqlOne, transaction, type SqlRunner } from './db'
 import { notifyUsers } from './notifications'
+import { usersWithPermission } from './roles'
 import { returnAssetToStore } from './queries-assets'
+import { refreshClearanceForReturn } from './queries-return-lifecycle'
 import type { SessionContext } from './session'
 
 function branchScope(ctx: SessionContext, column: string, params: unknown[]) {
@@ -71,11 +73,18 @@ export async function findClearanceWithItems(id: string): Promise<ClearanceWithI
   const items = await sql<ClearanceItem>(
     `SELECT ci.id, ci.clearance_id AS \`clearanceId\`, ci.asset_id AS \`assetId\`, a.asset_code AS \`assetCode\`,
             a.name AS \`assetName\`, ci.item_id AS \`itemId\`, i.item_code AS \`itemCode\`, i.name AS \`itemName\`,
+            ci.source_type AS \`sourceType\`, ci.giv_item_id AS \`givItemId\`,
+            g.giv_number AS \`givNumber\`,
             ci.expected_quantity AS \`expectedQuantity\`, ci.returned_quantity AS \`returnedQuantity\`,
-            ci.decision, ci.status, ci.return_id AS \`returnId\`, ci.notes, ci.updated_at AS \`updatedAt\`
+            ci.decision, ci.status, ci.resolution_status AS \`resolutionStatus\`,
+            ci.blocked_reason AS \`blockedReason\`, ci.return_id AS \`returnId\`,
+            r.reference AS \`returnReference\`, ci.notes, ci.updated_at AS \`updatedAt\`
      FROM clearance_items ci
      LEFT JOIN fixed_assets a ON a.id = ci.asset_id
      LEFT JOIN items i ON i.id = ci.item_id
+     LEFT JOIN giv_items gi ON gi.id = ci.giv_item_id
+     LEFT JOIN goods_issue_vouchers g ON g.id = gi.giv_id
+     LEFT JOIN item_returns r ON r.id = ci.return_id
      WHERE ci.clearance_id = $1
      ORDER BY a.asset_code, i.item_code`,
     [id],
@@ -97,7 +106,10 @@ export function clearanceUserOptions(ctx: SessionContext) {
 
 async function recomputeClearanceStatus(tx: SqlRunner, clearanceId: string) {
   const row = await tx.queryOne<{ outstanding: number; kind: ClearanceKind; status: ClearanceStatus }>(
-    `SELECT (SELECT count(*) FROM clearance_items WHERE clearance_id = $1 AND status = 'outstanding') AS outstanding,
+    `SELECT (SELECT count(*) FROM clearance_items
+             WHERE clearance_id = $1
+               AND status = 'outstanding'
+               AND resolution_status NOT IN ('resolved','retained')) AS outstanding,
             kind, status
      FROM clearances WHERE id = $1`,
     [clearanceId],
@@ -187,15 +199,44 @@ export async function createClearance(
         )
         itemCount += 1
       }
+
+      const givLines = await tx.query<{
+        givItemId: number
+        itemId: string
+        outstanding: number
+      }>(
+        `SELECT gi.id AS \`givItemId\`, gi.item_id AS \`itemId\`,
+                GREATEST(gi.quantity - COALESCE((
+                  SELECT SUM(r.requested_quantity)
+                  FROM item_returns r
+                  WHERE r.giv_item_id = gi.id
+                    AND r.status IN ('closed','restocked','disposed')
+                ),0),0) AS outstanding
+         FROM goods_issue_vouchers g
+         JOIN giv_items gi ON gi.giv_id=g.id
+         WHERE g.issued_to_user=$1`,
+        [input.employeeUserId],
+      )
+      for (const line of givLines) {
+        const outstanding = Number(line.outstanding)
+        if (outstanding <= 0) continue
+        await tx.query(
+          `INSERT INTO clearance_items
+            (id, clearance_id, item_id, source_type, giv_item_id, expected_quantity,
+             returned_quantity, decision, status, resolution_status, blocked_reason, updated_at)
+           VALUES ($1,$2,$3,'giv',$4,$5,0,'pending','outstanding','outstanding',
+                   'Issued quantity remains outstanding until a completed return resolution.', $6)`,
+          [newId('cli'), id, line.itemId, line.givItemId, outstanding, timestamp],
+        )
+        itemCount += 1
+      }
     }
 
     if (itemCount > 0) {
       await tx.query(`UPDATE clearances SET status = 'items_outstanding', updated_at = $1 WHERE id = $2`, [timestamp, id])
     }
 
-    const officers = await tx.query<{ id: string }>(
-      `SELECT id FROM users WHERE status = 'active' AND role_id IN ('asset_management_officer','hr_officer')`,
-    )
+    const officers = await usersWithPermission('clearance.manage', {}, tx)
     await notifyUsers(tx, officers.map((row) => row.id), {
       type: 'clearance',
       title: `Clearance ${reference} opened for ${employeeName}`,
@@ -236,12 +277,14 @@ export async function updateClearanceItem(
       kind: ClearanceKind
       assetId: string | null
       itemId: string | null
+      givItemId: number | null
       expectedQuantity: number
       returnedQuantity: number
       status: string
     }>(
       `SELECT ci.id, ci.clearance_id AS \`clearanceId\`, c.kind, ci.asset_id AS \`assetId\`,
-              ci.item_id AS \`itemId\`, ci.expected_quantity AS \`expectedQuantity\`,
+      ci.item_id AS \`itemId\`, ci.giv_item_id AS \`givItemId\`,
+      ci.expected_quantity AS \`expectedQuantity\`,
               ci.returned_quantity AS \`returnedQuantity\`, ci.status
        FROM clearance_items ci JOIN clearances c ON c.id = ci.clearance_id
        WHERE ci.id = $1 FOR UPDATE`,
@@ -256,6 +299,15 @@ export async function updateClearanceItem(
     const timestamp = now()
     if (input.decision === 'returned') {
       if (item.assetId) {
+        const resolvedReturn = await tx.queryOne<{ id: string }>(
+          `SELECT id FROM item_returns
+           WHERE asset_id=$1 AND status='closed'
+           ORDER BY closed_at DESC LIMIT 1`,
+          [item.assetId],
+        )
+        if (!resolvedReturn) {
+          throw new ClearanceError('Create and fully resolve an employee return before clearing this asset.')
+        }
         if (!input.condition) throw new ClearanceError('Record the condition of the returned asset.')
         if (!input.acknowledgementReference?.trim()) {
           throw new ClearanceError('Record the signed acknowledgement before closing the item.')
@@ -269,23 +321,39 @@ export async function updateClearanceItem(
           referenceId: item.clearanceId,
         })
         await tx.query(
-          `UPDATE clearance_items SET decision = 'returned', status = 'returned', returned_quantity = expected_quantity,
+          `UPDATE clearance_items SET decision = 'returned', status = 'returned',
+             resolution_status='resolved', blocked_reason=NULL, returned_quantity = expected_quantity,
              notes = COALESCE($1, notes), updated_at = $2 WHERE id = $3`,
           [input.notes, timestamp, item.id],
         )
       } else {
+        if (item.givItemId) {
+          const resolvedReturn = await tx.queryOne<{ resolvedQuantity: number }>(
+            `SELECT COALESCE(SUM(restocked_quantity + repair_quantity + disposed_quantity),0) AS \`resolvedQuantity\`
+             FROM item_returns
+             WHERE giv_item_id=$1 AND status='closed'`,
+            [item.givItemId],
+          )
+          const resolvedQuantity = Number(resolvedReturn?.resolvedQuantity ?? 0)
+          if (resolvedQuantity < item.expectedQuantity) {
+            throw new ClearanceError('Issued consumable quantities remain unresolved; complete the employee return first.')
+          }
+        }
         const returned = input.returnedQuantity ?? item.expectedQuantity
         if (returned > item.expectedQuantity) throw new ClearanceError('Returned quantity exceeds the outstanding quantity.')
         const complete = returned >= item.expectedQuantity
         await tx.query(
-          `UPDATE clearance_items SET decision = 'returned', status = $1, returned_quantity = $2,
+          `UPDATE clearance_items SET decision = 'returned', status = $1,
+             resolution_status=$6, blocked_reason=CASE WHEN $6='resolved' THEN NULL ELSE blocked_reason END,
+             returned_quantity = $2,
              notes = COALESCE($3, notes), updated_at = $4 WHERE id = $5`,
-          [complete ? 'returned' : 'outstanding', returned, input.notes, timestamp, item.id],
+          [complete ? 'returned' : 'outstanding', returned, input.notes, timestamp, item.id, complete ? 'resolved' : 'in_progress'],
         )
       }
     } else {
       await tx.query(
         `UPDATE clearance_items SET decision = 'retained', status = 'retained',
+           resolution_status='retained', blocked_reason=NULL,
            notes = COALESCE($1, notes), updated_at = $2 WHERE id = $3`,
         [input.notes, timestamp, item.id],
       )
@@ -318,12 +386,36 @@ export async function completeClearance(
       [id],
     )
     if (!clearance) throw new ClearanceError('Clearance case not found.')
-    if (['completed', 'not_cleared'].includes(clearance.status)) throw new ClearanceError('This clearance is already closed.')
+    if (['completed', 'not_cleared', 'cleared'].includes(clearance.status)) throw new ClearanceError('This clearance is already closed.')
+    const returnLinks = await tx.query<{
+      returnId: string
+      assetId: string | null
+      givItemId: number | null
+    }>(
+      `SELECT return_id AS \`returnId\`,asset_id AS \`assetId\`,giv_item_id AS \`givItemId\`
+       FROM clearance_items WHERE clearance_id=$1 AND return_id IS NOT NULL
+       ORDER BY return_id`,
+      [id],
+    )
+    for (const link of returnLinks) {
+      await tx.queryOne<{ id: string }>(
+        `SELECT id FROM item_returns WHERE id=$1 FOR UPDATE`,
+        [link.returnId],
+      )
+      await refreshClearanceForReturn(tx, { ...link, id: link.returnId, clearanceId: id })
+    }
+    await recomputeClearanceStatus(tx, id)
     const outstanding = await tx.queryOne<{ n: number }>(
-      `SELECT count(*) AS n FROM clearance_items WHERE clearance_id = $1 AND status = 'outstanding'`,
+      `SELECT count(*) AS n FROM clearance_items
+       WHERE clearance_id = $1
+         AND status = 'outstanding'
+         AND resolution_status NOT IN ('resolved','retained')`,
       [id],
     )
     const exitWithOutstanding = clearance.kind === 'exit' && Number(outstanding?.n ?? 0) > 0
+    if (Number(outstanding?.n ?? 0) > 0) {
+      throw new ClearanceError('This clearance remains open until every asset or issued quantity reaches a final accepted resolution.')
+    }
     if (input.notCleared || exitWithOutstanding) {
       await tx.query(
         `UPDATE clearances SET status = 'not_cleared', completed_by = $1, completed_at = $2,
@@ -379,7 +471,7 @@ export async function approveDepartmentTransfer(ctx: SessionContext, id: string,
     if (clearance.newDepartmentApprovedBy) throw new ClearanceError('The new department has already approved this transfer.')
     const isNewHead =
       ctx.user.departmentId === clearance.newDepartmentId &&
-      (ctx.user.roleId === 'department_head' || ctx.user.roleId === 'branch_manager')
+      can(ctx, 'clearance.approve')
     if (!isNewHead && !can(ctx, 'scope.all_branches')) {
       throw new ClearanceError('Only the new Department Head can approve retained assets.')
     }

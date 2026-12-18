@@ -5,9 +5,11 @@ import { z } from 'zod'
 import type { ActionState } from '@/lib/types'
 import { authorizeAction, can } from '@/lib/server/access'
 import { findDepartment, findLocation, findUser, now } from '@/lib/server/db'
+import { getSession } from '@/lib/server/session'
 import {
   AssetError,
   ASSET_BLOCKED_STATUSES,
+  acknowledgeAssetAssignment,
   assignAsset,
   createFixedAsset,
   findAsset,
@@ -54,6 +56,7 @@ function message(error: unknown, fallback: string) {
 
 function refreshAssetPaths(assetId?: string) {
   revalidatePath('/assets')
+  revalidatePath('/assets/my')
   revalidatePath('/assets/transfers')
   revalidatePath('/assets/maintenance')
   revalidatePath('/assets/losses')
@@ -122,12 +125,13 @@ export async function registerAssetAction(_prev: ActionState, formData: FormData
 
 const assignSchema = z.object({
   assetId: z.string().min(1, 'Select an asset'),
-  toUserId: z.string().min(1, 'Select the custodian'),
+  toUserId: z.string().min(1, 'Select the employee'),
   employeeNumber: optionalText(60),
   departmentId: z.string().min(1, 'Select the department'),
-  locationId: optionalId,
+  locationId: z.string().min(1, 'Select the location'),
   conditionStatus: condition.default('good'),
-  acknowledgementReference: z.string().trim().min(1, 'Record the signed acknowledgement').max(255),
+  assignmentReason: z.string().trim().min(5, 'Record the assignment reason').max(1000),
+  assignmentReference: optionalText(255),
   notes: optionalText(1000),
 })
 
@@ -143,25 +147,73 @@ export async function assignAssetAction(_prev: ActionState, formData: FormData):
   if (asset.branchId !== ctx.user.branchId && !can(ctx, 'scope.all_branches')) {
     return { status: 'error', message: 'This asset belongs to another branch.' }
   }
+  if (asset.status !== 'in_stock') {
+    return { status: 'error', message: 'Only available assets held in store can be assigned.' }
+  }
   if (ASSET_BLOCKED_STATUSES.includes(asset.status)) {
     return { status: 'error', message: 'This asset cannot be assigned in its current state.' }
   }
   const user = await findUser(data.toUserId)
-  if (!user) return { status: 'error', message: 'Custodian not found.' }
-  if (user.branchId !== ctx.user.branchId) return { status: 'error', message: 'Select a custodian in your branch.' }
+  if (!user || user.status !== 'active') return { status: 'error', message: 'Select an active employee.' }
+  if (user.branchId !== asset.branchId) {
+    return { status: 'error', message: 'Select an employee in the asset’s branch.' }
+  }
   const department = await findDepartment(data.departmentId)
-  if (!department || department.branchId !== ctx.user.branchId) {
-    return { status: 'error', message: 'Select a department in your branch.' }
+  if (!department || department.branchId !== asset.branchId) {
+    return { status: 'error', message: 'Select a department in the asset’s branch.' }
+  }
+  const location = await findLocation(data.locationId)
+  if (!location || location.status !== 'active' || location.branchId !== asset.branchId) {
+    return { status: 'error', message: 'Select an active location in the asset’s branch.' }
+  }
+  if (can(ctx, 'scope.own_locations') && location.custodianUserId !== ctx.user.id) {
+    return { status: 'error', message: 'You can only assign assets from locations in your custody.' }
   }
 
   try {
     const result = await assignAsset(ctx, { ...data, toName: user.fullName })
     refreshAssetPaths(data.assetId)
-    return { status: 'success', message: `${result.assetCode} assigned to ${user.fullName}` }
+    return {
+      status: 'success',
+      message: `${result.assetCode} reserved for ${user.fullName}; awaiting employee acknowledgement`,
+    }
   } catch (error) {
     if (error instanceof AssetError) return { status: 'error', message: error.message }
     console.error('assignAssetAction:', error)
     return { status: 'error', message: message(error, 'Failed to assign the asset.') }
+  }
+}
+
+const acknowledgeAssetSchema = z.object({
+  assetId: z.string().min(1, 'Select an asset'),
+  reference: optionalText(255),
+  comments: optionalText(1000),
+  confirm: z.string().refine((value) => value === 'on' || value === 'true', 'Confirm that you received the asset'),
+})
+
+export async function acknowledgeAssetAssignmentAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  // Deliberately no assets.* permission: the acknowledgement is the receiving
+  // employee's authenticated action, not an administrative override.
+  const ctx = await getSession()
+  if (!ctx) return UNAUTHORIZED
+  const parsed = acknowledgeAssetSchema.safeParse(formObject(formData))
+  if (!parsed.success) return validationError(parsed.error)
+  const { assetId, reference, comments } = parsed.data
+
+  try {
+    const result = await acknowledgeAssetAssignment(ctx, { assetId, reference, comments })
+    refreshAssetPaths(assetId)
+    return {
+      status: 'success',
+      message: `${result.assetCode} acknowledged as received`,
+    }
+  } catch (error) {
+    if (error instanceof AssetError) return { status: 'error', message: error.message }
+    console.error('acknowledgeAssetAssignmentAction:', error)
+    return { status: 'error', message: message(error, 'Failed to acknowledge the asset.') }
   }
 }
 
@@ -344,7 +396,7 @@ const maintenanceDecisionSchema = z.object({
 export async function decideMaintenanceAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const ctx = await authorizeAction('assets.view', 'asset_maintenance')
   if (!ctx) return UNAUTHORIZED
-  if (ctx.user.roleId !== 'approving_authority') {
+  if (!ctx.permissions.includes('assets.maintenance.approve')) {
     return { status: 'error', message: 'Only the Approving Authority can decide high-value repairs.' }
   }
   const parsed = maintenanceDecisionSchema.safeParse(formObject(formData))
@@ -466,7 +518,7 @@ const lossDecisionSchema = z.object({
 export async function decideLossAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const ctx = await authorizeAction('assets.view', 'asset_loss')
   if (!ctx) return UNAUTHORIZED
-  if (ctx.user.roleId !== 'approving_authority') {
+  if (!ctx.permissions.includes('assets.loss.approve')) {
     return { status: 'error', message: 'Only the Approving Authority can close a loss case.' }
   }
   const parsed = lossDecisionSchema.safeParse(formObject(formData))
@@ -518,7 +570,7 @@ export async function requestDisposalAction(_prev: ActionState, formData: FormDa
 export async function decideDisposalAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const ctx = await authorizeAction('assets.view', 'asset_disposal')
   if (!ctx) return UNAUTHORIZED
-  if (ctx.user.roleId !== 'approving_authority') {
+  if (!ctx.permissions.includes('assets.disposal.approve')) {
     return { status: 'error', message: 'Only the Approving Authority can decide a disposal.' }
   }
   const parsed = decisionSchema.safeParse(formObject(formData))

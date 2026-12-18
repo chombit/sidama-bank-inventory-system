@@ -5,6 +5,7 @@ import { writeAudit } from './audit'
 import { assertAssetBranchAccess } from './queries-assets'
 import { newId, now, sql, sqlOne, transaction, type SqlRunner } from './db'
 import { notifyUsers } from './notifications'
+import { usersWithPermission } from './roles'
 import type { SessionContext } from './session'
 
 /** Repairs above this cost need Approving Authority clearance (3.10). */
@@ -82,7 +83,7 @@ export async function createMaintenanceRequest(
       [input.assetId],
     )
     if (!asset) throw new MaintenanceError('Asset not found.')
-    if (['reported_missing', 'written_off_lost', 'disposed', 'under_maintenance'].includes(asset.status)) {
+    if (['reported_missing', 'written_off_lost', 'disposed', 'under_maintenance', 'pending_acknowledgement'].includes(asset.status)) {
       throw new MaintenanceError('This asset cannot be sent for maintenance in its current state.')
     }    const pending = await tx.queryOne<{ id: string }>(
       `SELECT id FROM asset_maintenance WHERE asset_id = $1 AND status IN ('requested','pending_authority','approved','in_repair','repaired') LIMIT 1`,
@@ -341,9 +342,7 @@ export async function advanceMaintenance(
            VALUES ($1,'disposal_requested','asset_disposal',$2,$3,$4,$5)`,
           [record.assetId, disposalId, `Unrepairable: ${input.notes ?? record.diagnosis ?? ''}`.trim(), ctx.user.id, timestamp],
         )
-        const approvers = await tx.query<{ id: string }>(
-          `SELECT id FROM users WHERE status = 'active' AND role_id = 'approving_authority'`,
-        )
+        const approvers = await usersWithPermission('assets.maintenance.approve', {}, tx)
         await notifyUsers(tx, approvers.map((row) => row.id), {
           type: 'asset_disposal',
           title: `Disposal request ${reference} awaiting approval`,

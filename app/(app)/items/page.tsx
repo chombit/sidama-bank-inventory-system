@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import Link from 'next/link'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { PageHeader } from '@/components/data/page-header'
 import { DataCard, EmptyState } from '@/components/data/data-card'
@@ -75,14 +76,18 @@ export default async function ItemsPage({ searchParams }: { searchParams: Search
             <TableBody>
               {rows.map((i) => (
                 <TableRow key={i.id}>
-                  <TableCell className="pl-4 font-mono text-xs">{i.itemCode}</TableCell>
+                  <TableCell className="pl-4 font-mono text-xs">
+                    <Link href={`/items/${i.id}`} className="text-brand hover:underline">
+                      {i.itemCode}
+                    </Link>
+                  </TableCell>
                   <TableCell>
-                    <div className="flex max-w-xs flex-col">
+                    <Link href={`/items/${i.id}`} className="flex max-w-xs flex-col hover:underline">
                       <span className="font-medium">{i.name}</span>
                       {i.description && (
                         <span className="truncate text-xs text-muted-foreground">{i.description}</span>
                       )}
-                    </div>
+                    </Link>
                   </TableCell>
                   <TableCell className="text-muted-foreground">{i.category}</TableCell>
                   <TableCell className="text-muted-foreground">{ITEM_TYPE_LABELS[i.itemType]}</TableCell>

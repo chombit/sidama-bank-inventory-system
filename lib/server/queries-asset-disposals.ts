@@ -5,6 +5,7 @@ import { writeAudit } from './audit'
 import { assertAssetBranchAccess } from './queries-assets'
 import { newId, now, sql, sqlOne, transaction } from './db'
 import { notifyUsers } from './notifications'
+import { usersWithPermission } from './roles'
 import type { SessionContext } from './session'
 
 function branchScope(ctx: SessionContext, column: string, params: unknown[]) {
@@ -15,6 +16,7 @@ function branchScope(ctx: SessionContext, column: string, params: unknown[]) {
 
 const DISPOSAL_COLS = (t = 'd') =>
   `${t}.id, ${t}.reference, ${t}.asset_id AS \`assetId\`, a.asset_code AS \`assetCode\`, a.name AS \`assetName\`,
+   ${t}.return_id AS \`returnId\`, ir.reference AS \`returnReference\`,
    ${t}.reason, ${t}.condition_notes AS \`conditionNotes\`, ${t}.inspection_results AS \`inspectionResults\`,
    ${t}.proposed_method AS \`proposedMethod\`, ${t}.method, ${t}.status,
    ${t}.requested_by AS \`requestedBy\`, ru.full_name AS \`requestedByName\`, ${t}.requested_at AS \`requestedAt\`,
@@ -27,11 +29,12 @@ const DISPOSAL_JOINS = `
   JOIN fixed_assets a ON a.id = d.asset_id
   JOIN users ru ON ru.id = d.requested_by
   LEFT JOIN users du ON du.id = d.decided_by
-  LEFT JOIN users xu ON xu.id = d.disposed_by`
+  LEFT JOIN users xu ON xu.id = d.disposed_by
+  LEFT JOIN item_returns ir ON ir.id = d.return_id`
 
 export async function listAssetDisposals(ctx: SessionContext, filters: { status?: string; search?: string } = {}) {
   const params: unknown[] = []
-  const clauses = [branchScope(ctx, 'a.branch_id', params)]
+  const clauses = ['d.return_id IS NULL', branchScope(ctx, 'a.branch_id', params)]
   if (filters.status) {
     params.push(filters.status)
     clauses.push(`d.status = $${params.length}`)
@@ -50,7 +53,8 @@ export async function listAssetDisposals(ctx: SessionContext, filters: { status?
 
 export function findAssetDisposal(id: string) {
   return sqlOne<AssetDisposal>(
-    `SELECT ${DISPOSAL_COLS()} FROM asset_disposals d ${DISPOSAL_JOINS} WHERE d.id = $1`,
+    `SELECT ${DISPOSAL_COLS()} FROM asset_disposals d ${DISPOSAL_JOINS}
+     WHERE d.id = $1 AND d.return_id IS NULL`,
     [id],
   )
 }
@@ -73,7 +77,7 @@ export async function requestAssetDisposal(
       [input.assetId],
     )
     if (!asset) throw new DisposalError('Asset not found.')
-    if (['reported_missing', 'written_off_lost', 'disposed'].includes(asset.status)) {
+    if (['reported_missing', 'written_off_lost', 'disposed', 'pending_acknowledgement'].includes(asset.status)) {
       throw new DisposalError('This asset cannot be disposed in its current state.')
     }
     const open = await tx.queryOne<{ id: string }>(
@@ -102,9 +106,7 @@ export async function requestAssetDisposal(
        VALUES ($1,'disposal_requested','asset_disposal',$2,$3,$4,$5)`,
       [asset.id, id, input.reason, ctx.user.id, timestamp],
     )
-    const approvers = await tx.query<{ id: string }>(
-      `SELECT id FROM users WHERE status = 'active' AND role_id = 'approving_authority'`,
-    )
+    const approvers = await usersWithPermission('assets.disposal.approve', {}, tx)
     await notifyUsers(tx, approvers.map((row) => row.id), {
       type: 'asset_disposal',
       title: `Disposal request ${reference} awaiting approval`,
@@ -134,7 +136,8 @@ export async function decideAssetDisposal(
 ) {
   return transaction(async (tx) => {
     const record = await tx.queryOne<AssetDisposal>(
-      `SELECT ${DISPOSAL_COLS()} FROM asset_disposals d ${DISPOSAL_JOINS} WHERE d.id = $1 FOR UPDATE`,
+      `SELECT ${DISPOSAL_COLS()} FROM asset_disposals d ${DISPOSAL_JOINS}
+       WHERE d.id = $1 AND d.return_id IS NULL FOR UPDATE`,
       [id],
     )
     if (!record) throw new DisposalError('Disposal request not found.')
@@ -189,7 +192,8 @@ export async function completeAssetDisposal(
 ) {
   return transaction(async (tx) => {
     const record = await tx.queryOne<AssetDisposal>(
-      `SELECT ${DISPOSAL_COLS()} FROM asset_disposals d ${DISPOSAL_JOINS} WHERE d.id = $1 FOR UPDATE`,
+      `SELECT ${DISPOSAL_COLS()} FROM asset_disposals d ${DISPOSAL_JOINS}
+       WHERE d.id = $1 AND d.return_id IS NULL FOR UPDATE`,
       [id],
     )
     if (!record) throw new DisposalError('Disposal request not found.')

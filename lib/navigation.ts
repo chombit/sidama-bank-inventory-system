@@ -16,6 +16,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'Overview',
     items: [
       { href: '/', label: 'Dashboard', permission: 'dashboard.view' },
+      { href: '/assets/my', label: 'My assets', permission: 'dashboard.view' },
       { href: '/reports', label: 'Reports', permission: 'reports.view' },
       { href: '/notifications', label: 'Notifications', permission: 'notifications.view' },
     ],
@@ -40,10 +41,8 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    label: 'Procurement',
+    label: 'Goods & stores',
     items: [
-      { href: '/suppliers', label: 'Suppliers', permission: 'suppliers.view' },
-      { href: '/purchases', label: 'Purchase receipts', permission: 'purchases.view' },
       { href: '/grv', label: 'Goods receiving (GRV)', permission: 'grv.view' },
       { href: '/giv', label: 'Goods issue (GIV)', permission: 'giv.view' },
       { href: '/serials', label: 'Serial numbers', permission: 'serials.view' },
@@ -58,6 +57,12 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: '/assets/losses', label: 'Lost & missing', permission: 'assets.view' },
       { href: '/assets/disposals', label: 'Disposals', permission: 'assets.view' },
       { href: '/assets/verification', label: 'Physical verification', permission: 'assets.view' },
+    ],
+  },
+  {
+    label: 'Finance',
+    items: [
+      { href: '/finance', label: 'Asset finance', permission: 'finance.assets.view' },
     ],
   },
   {

@@ -17,7 +17,7 @@ import {
   recentAuditLogs,
 } from '@/lib/server/queries'
 import { formatNumber, formatRelative } from '@/lib/format'
-import { listAssets } from '@/lib/server/queries-assets'
+import { listAssets, pendingAssetAcknowledgementCount } from '@/lib/server/queries-assets'
 import { myTasks } from '@/lib/server/queries-reports'
 
 export const metadata: Metadata = { title: 'Dashboard' }
@@ -25,7 +25,7 @@ export const metadata: Metadata = { title: 'Dashboard' }
 export default async function DashboardPage() {
   const ctx = await requirePermission('dashboard.view', 'dashboard')
   const showStock = can(ctx, 'stock.view')
-  const [stock, locations, allItems, users, recent, pendingRequests, pendingFulfillments, tasks, assets] =
+  const [stock, locations, allItems, users, recent, pendingRequests, pendingFulfillments, tasks, assets, myPendingAssets] =
     await Promise.all([
       showStock ? listStock(ctx) : [],
       can(ctx, 'locations.view') ? listLocations(ctx) : [],
@@ -36,6 +36,7 @@ export default async function DashboardPage() {
       can(ctx, 'requests.fulfill') ? pendingFulfillmentCount(ctx) : Promise.resolve(0),
       myTasks(ctx),
       can(ctx, 'assets.view') ? listAssets(ctx) : [],
+      pendingAssetAcknowledgementCount(ctx.user.id),
     ])
   const alerts = stock.filter((s) => s.level === 'out' || s.level === 'low' || s.level === 'reorder')
   const items = allItems.filter((i) => i.status === 'active')
@@ -61,6 +62,13 @@ export default async function DashboardPage() {
       icon: Truck,
       href: '/requests?view=fulfillment',
       alert: pendingFulfillments > 0,
+    },
+    {
+      label: 'Assets awaiting my acknowledgement',
+      value: myPendingAssets,
+      icon: PackageSearch,
+      href: '/assets/my',
+      alert: myPendingAssets > 0,
     },
     showStock && {
       label: 'Stock alerts',

@@ -20,6 +20,9 @@ export interface GIV {
   issuedByName: string
   purpose: string | null
   acknowledgementReference: string | null
+  acknowledgedBy: string | null
+  acknowledgedAt: string | null
+  receivedQuantity: number | null
   createdAt: string
   totalItems: number
 }
@@ -32,7 +35,9 @@ export interface GIVLine {
   itemName: string
   unitOfMeasurement: string
   quantity: number
+  receivedQuantity: number
   serialNumbers: string[] | null
+  fixedAssetId: string | null
 }
 
 export interface GIVWithItems extends GIV {
@@ -62,6 +67,8 @@ const GIV_COLS = (t = 'g') =>
    ${t}.issued_to_name AS \`issuedToName\`, ${t}.issued_by AS \`issuedBy\`,
    u.full_name AS \`issuedByName\`, ${t}.purpose,
    ${t}.acknowledgement_reference AS \`acknowledgementReference\`,
+   ${t}.acknowledged_by AS \`acknowledgedBy\`, ${t}.acknowledged_at AS \`acknowledgedAt\`,
+   ${t}.received_quantity AS \`receivedQuantity\`,
    ${t}.created_at AS \`createdAt\``
 
 const GIV_JOINS = `
@@ -121,7 +128,9 @@ export async function findGIV(id: string): Promise<GIVWithItems | null> {
     `SELECT gi.id, gi.giv_id AS \`givId\`, gi.item_id AS \`itemId\`,
             i.item_code AS \`itemCode\`, i.name AS \`itemName\`,
             i.unit_of_measurement AS \`unitOfMeasurement\`, gi.quantity,
-            gi.serial_numbers AS \`serialNumbers\`
+            gi.received_quantity AS \`receivedQuantity\`,
+            gi.serial_numbers AS \`serialNumbers\`,
+            gi.fixed_asset_id AS \`fixedAssetId\`
      FROM giv_items gi
      JOIN items i ON i.id = gi.item_id
      WHERE gi.giv_id = $1
@@ -167,6 +176,7 @@ export async function createGIVForIssue(
     itemId: string
     quantity: number
     serialNumbers?: string[] | null
+    fixedAssetIds?: string[]
     issuedBy: string
     note?: string
   },
@@ -193,11 +203,28 @@ export async function createGIVForIssue(
       now(),
     ],
   )
-  await tx.query(
-    `INSERT INTO giv_items (giv_id, item_id, quantity, serial_numbers)
-     VALUES ($1, $2, $3, $4)`,
-    [id, params.itemId, params.quantity, params.serialNumbers?.length ? params.serialNumbers : null],
-  )
+  if (params.fixedAssetIds?.length) {
+    // A fixed asset is unique: one GIV line per assigned asset so each keeps its
+    // own custody link, serial number and employee acknowledgement.
+    for (const [index, fixedAssetId] of params.fixedAssetIds.entries()) {
+      await tx.query(
+        `INSERT INTO giv_items (giv_id, item_id, quantity, serial_numbers, fixed_asset_id)
+         VALUES ($1, $2, 1, $3, $4)`,
+        [
+          id,
+          params.itemId,
+          params.serialNumbers?.[index] ? JSON.stringify([params.serialNumbers[index]]) : null,
+          fixedAssetId,
+        ],
+      )
+    }
+  } else {
+    await tx.query(
+      `INSERT INTO giv_items (giv_id, item_id, quantity, serial_numbers)
+       VALUES ($1, $2, $3, $4)`,
+      [id, params.itemId, params.quantity, params.serialNumbers?.length ? params.serialNumbers : null],
+    )
+  }
 
   return { id, givNumber }
 }
