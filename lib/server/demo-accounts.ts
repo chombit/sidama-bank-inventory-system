@@ -18,12 +18,9 @@ export const DEMO_ACCOUNTS = [
   { label: 'Asset Management Officer', username: 'asset.officer' },
   { label: 'Approving Authority', username: 'approving.authority' },
   { label: 'HR Officer', username: 'hr.officer' },
-  { label: 'Storekeeper', username: 'store.hws' },
   { label: 'Branch Manager', username: 'manager.hws' },
   { label: 'Department Head', username: 'department.head' },
   { label: 'Employee', username: 'employee.hws' },
-  { label: 'Internal Auditor', username: 'auditor' },
-  { label: 'IT Security', username: 'itsecurity' },
   { label: 'Finance Officer (acceptance account)', username: 'acceptance.finance' },
 ] as const
 

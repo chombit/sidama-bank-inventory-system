@@ -302,7 +302,7 @@ class RequestError extends Error {}
 export async function decideRequest(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const ctx = await getSession()
   if (!ctx) return UNAUTHORIZED
-  // Segregation of duties: the storekeeper / asset officer issues items and may
+  // Segregation of duties: the Asset Management Officer issues items and may
   // never stand in for the Department Head or Approving Authority.
   if (can(ctx, 'requests.fulfill')) {
     await writeAudit({
@@ -312,12 +312,12 @@ export async function decideRequest(_prev: ActionState, formData: FormData): Pro
       entityType: 'request',
       newValue: {
         permission: 'requests.approve',
-        reason: 'Storekeeper/asset officer cannot approve a requisition they may fulfill',
+        reason: 'Asset Management Officer cannot approve a requisition they may fulfill',
       },
     })
     return {
       status: 'error',
-      message: 'Storekeepers and asset officers cannot approve requisitions. Approval belongs to the Department Head and Approving Authority.',
+      message: 'Asset Management Officers cannot approve requisitions. Approval belongs to the Department Head and Approving Authority.',
     }
   }
   if (!can(ctx, 'requests.approve') && !(await hasActiveApprovalDelegation(ctx.user.id))) {
@@ -867,7 +867,7 @@ const cancelOutstandingSchema = z.object({
 
 /**
  * Cancel the outstanding balance of a partially fulfilled request (3.3 step 5).
- * The Department Head, Branch Manager or a store officer responsible for the
+ * The Department Head, Branch Manager or an Asset Management Officer responsible for the
  * request's branch may close the balance; the reason is kept on the line and in
  * the audit trail.
  */
@@ -906,7 +906,7 @@ export async function cancelOutstanding(_prev: ActionState, formData: FormData):
       const isBranchManager = can(ctx, 'requests.approve') && ctx.user.branchId === request.branchId
       const isResponsibleStore = can(ctx, 'requests.fulfill')
       if (!isDepartmentHead && !isBranchManager && !isResponsibleStore) {
-        throw new RequestError('Only the Department Head, Branch Manager or a store officer can cancel an outstanding balance.')
+        throw new RequestError('Only the Department Head, Branch Manager or an Asset Management Officer can cancel an outstanding balance.')
       }
 
       const lines = await tx.query<{

@@ -1,4 +1,6 @@
 import type { Permission } from './rbac'
+import { isBuiltinRoleId } from './rbac'
+import type { BuiltinRoleId } from './types'
 
 export interface NavItem {
   href: string
@@ -76,8 +78,114 @@ export const NAV_GROUPS: NavGroup[] = [
   },
 ]
 
+/**
+ * Role-level sidebar scope. These hrefs are the modules a signed-in role should
+ * see; items are still checked against the role's database permissions, so a
+ * permission removed by governance also removes the link.
+ *
+ * Roles not listed here (System Administrator, legacy roles and custom roles)
+ * keep the permission-driven navigation.
+ */
+const ROLE_NAV_HREFS: Partial<Record<BuiltinRoleId, readonly string[]>> = {
+  asset_management_officer: [
+    '/',
+    '/assets/my',
+    '/reports',
+    '/notifications',
+    '/locations',
+    '/items',
+    '/stock',
+    '/requests',
+    '/adjustments',
+    '/returns',
+    '/grv',
+    '/giv',
+    '/serials',
+    '/assets',
+    '/assets/transfers',
+    '/assets/maintenance',
+    '/assets/losses',
+    '/assets/disposals',
+    '/assets/verification',
+  ],
+  approving_authority: [
+    '/',
+    '/assets/my',
+    '/reports',
+    '/notifications',
+    '/requests',
+    '/adjustments',
+    '/returns',
+    '/assets',
+    '/assets/transfers',
+    '/assets/maintenance',
+    '/assets/losses',
+    '/assets/disposals',
+    '/assets/verification',
+    '/finance',
+  ],
+  hr_officer: [
+    '/',
+    '/assets/my',
+    '/reports',
+    '/notifications',
+    '/departments',
+    '/users',
+    '/requests',
+    '/returns',
+    '/assets',
+    '/clearances',
+  ],
+  branch_manager: [
+    '/',
+    '/assets/my',
+    '/reports',
+    '/notifications',
+    '/departments',
+    '/locations',
+    '/users',
+    '/items',
+    '/stock',
+    '/requests',
+    '/adjustments',
+    '/returns',
+    '/assets',
+    '/assets/transfers',
+    '/assets/maintenance',
+    '/assets/losses',
+    '/assets/disposals',
+    '/assets/verification',
+    '/clearances',
+  ],
+  department_head: [
+    '/',
+    '/assets/my',
+    '/reports',
+    '/notifications',
+    '/items',
+    '/stock',
+    '/requests',
+    '/returns',
+    '/assets',
+    '/assets/transfers',
+    '/clearances',
+  ],
+  employee: ['/', '/assets/my', '/notifications', '/items', '/requests', '/returns'],
+  finance_officer: ['/', '/assets/my', '/reports', '/notifications', '/returns', '/assets', '/finance'],
+}
+
 export function navForPermissions(permissions: Permission[]) {
   return NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => permissions.includes(i.permission)) })).filter(
     (g) => g.items.length > 0,
   )
+}
+
+/** Sidebar groups for a signed-in role, narrowed further by its current permissions. */
+export function navForRole(roleId: string, permissions: Permission[]): NavGroup[] {
+  const scope = isBuiltinRoleId(roleId) ? ROLE_NAV_HREFS[roleId] : undefined
+  if (!scope) return navForPermissions(permissions)
+  return NAV_GROUPS.map((g) => ({
+    ...g,
+    items: g.items.filter((i) => scope.includes(i.href) && permissions.includes(i.permission)),
+  })).filter((g) => g.items.length > 0)
 }

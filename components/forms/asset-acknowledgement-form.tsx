@@ -18,7 +18,7 @@ export function AssetAcknowledgementForm({
     <FormDialog
       trigger={trigger}
       title={`Acknowledge receipt of ${assetCode}`}
-      description="This confirmation is recorded under your signed-in identity. A storekeeper or administrator cannot acknowledge on your behalf."
+      description="This confirmation is recorded under your signed-in identity. An Asset Management Officer or administrator cannot acknowledge on your behalf."
       action={acknowledgeAssetAssignmentAction}
       submitLabel="Acknowledge receipt"
     >

@@ -3,13 +3,13 @@
 --   1. Employee submits
 --   2. Department Head approves / rejects
 --   3. Approving Authority approves / rejects (delegation policy applies)
---   4. Storekeeper verifies availability and issues
+--   4. Asset Management Officer verifies availability and issues
 --   5. Employee acknowledges actual receipt / custody
 --
 -- Forward-only and repeatable on MariaDB 10.4. Take a database backup before
 -- running it. It adds receipt evidence to the existing GIV structures and
 -- removes request approval from roles that also fulfill requests, so the
--- storekeeper can never substitute for either approval stage.
+-- Asset Management Officer can never substitute for either approval stage.
 --
 -- Run: mysql -u root -h 127.0.0.1 sidama_iam < db/migration-requisition-workflow.sql
 
@@ -68,11 +68,11 @@ CALL iams_req_add_fk('goods_issue_vouchers', 'goods_issue_vouchers_ack_user_fk',
 CALL iams_req_add_fk('giv_items', 'giv_items_fixed_asset_fk',
   'FOREIGN KEY (fixed_asset_id) REFERENCES fixed_assets (id)');
 
--- The storekeeper issues items and must not also decide a requisition. This
+-- The Asset Management Officer issues items and must not also decide a requisition. This
 -- mirrors the separation already enforced in the application actions.
 UPDATE roles
 SET permissions = JSON_REMOVE(permissions, JSON_UNQUOTE(JSON_SEARCH(permissions, 'one', 'requests.approve')))
-WHERE id IN ('storekeeper', 'asset_management_officer')
+WHERE id IN ('asset_management_officer')
   AND JSON_SEARCH(permissions, 'one', 'requests.approve') IS NOT NULL;
 
 DROP PROCEDURE IF EXISTS iams_req_add_column;

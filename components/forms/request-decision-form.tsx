@@ -42,7 +42,7 @@ export function RequestDecisionForm({
               {...errorProps(state, 'comments')}
               rows={3}
               required={!approving}
-              placeholder={approving ? 'Add a note for the storekeeper…' : 'Explain why this request cannot proceed…'}
+              placeholder={approving ? 'Add a note for the Asset Management Officer…' : 'Explain why this request cannot proceed…'}
             />
           </Field>
         </>

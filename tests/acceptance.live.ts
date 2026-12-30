@@ -199,7 +199,7 @@ it('runs the IAMS acceptance workflows', async () => {
   r1 = await readR1()
   check('R1 closed after separate disposal execution', r1!.status === 'closed' && num(r1!.disposed_quantity) === 3, `status=${r1!.status}, disposed=${r1!.disposed_quantity}`)
   const adjDone = await sqlOne<Record<string, unknown>>(`SELECT * FROM stock_adjustments WHERE return_id=$1 AND reason='disposal'`, [R1])
-  check('R1 disposal adjustment executed by Storekeeper', adjDone?.status === 'approved' && adjDone?.executed_by === store.user.id && Boolean(adjDone?.transaction_reference), `executed_by=${adjDone?.executed_by}`)
+  check('R1 disposal adjustment executed by Asset Management Officer', adjDone?.status === 'approved' && adjDone?.executed_by === store.user.id && Boolean(adjDone?.transaction_reference), `executed_by=${adjDone?.executed_by}`)
   const disposalLedger = await sql<{ quantity: number }>(
     `SELECT quantity FROM stock_transactions WHERE transaction_type='ADJUSTMENT' AND direction='out' AND note LIKE '%ACC-DISP-EV%'`)
   check('R1 disposal written to stock ledger', disposalLedger.length === 1 && num(disposalLedger[0].quantity) === 3, `ledger rows=${disposalLedger.length}`)
@@ -235,7 +235,7 @@ it('runs the IAMS acceptance workflows', async () => {
       name: `IAMS Acceptance TEST ONLY Laptop ${unique}`, description: 'IAMS acceptance test asset',
       category: 'IAMS Acceptance Equipment - TEST ONLY', makeModel: 'TestBrand', serialNumber: `ACC-SN-${unique}`,
       acquisitionDate: '2026-11-15', acquisitionCost: 60000, conditionStatus: 'good',
-      branchId: 'br_ho', departmentId: 'dp_fin', locationId: 'lc_ho_st', itemId: null, grvId: null,
+      branchId: 'br_ho', departmentId: 'dp_fin', locationId: 'lc_ho_wh', itemId: null, grvId: null,
       notes: 'IAMS acceptance test only', custodianUserId: emp.user.id, custodianName: emp.user.fullName,
       acknowledgementReference: 'ACC-ASSET-ACK',
     })
@@ -492,7 +492,7 @@ it('runs the IAMS acceptance workflows', async () => {
       name: `IAMS Acceptance TEST ONLY Operational Asset ${unique}`, description: 'IAMS acceptance operational-policy check',
       category: 'IAMS Acceptance Equipment - TEST ONLY', makeModel: 'TestBrand', serialNumber: `ACC-OPS-${unique}`,
       acquisitionDate: '2026-12-10', acquisitionCost: 12000, conditionStatus: 'good',
-      branchId: 'br_ho', departmentId: 'dp_fin', locationId: 'lc_ho_st', itemId: null, grvId: null,
+      branchId: 'br_ho', departmentId: 'dp_fin', locationId: 'lc_ho_wh', itemId: null, grvId: null,
       notes: 'IAMS acceptance test only', custodianUserId: null, custodianName: null,
     })
     opAsset = await sqlOne<Record<string, unknown>>(`SELECT * FROM fixed_assets WHERE id=$1`, [created.id])

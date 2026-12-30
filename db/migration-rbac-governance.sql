@@ -62,15 +62,15 @@ DROP PROCEDURE IF EXISTS iams_create_index_if_missing;
 
 UPDATE roles SET role_type = 'builtin'
 WHERE id IN (
-  'system_admin','asset_management_officer','storekeeper','branch_manager','department_head',
-  'employee','approving_authority','hr_officer','internal_auditor','it_security',
+  'system_admin','asset_management_officer','branch_manager','department_head',
+  'employee','approving_authority','hr_officer',
   'facility_management_officer','approver'
 );
 UPDATE roles SET role_type = 'custom'
 WHERE role_type = 'builtin'
   AND id NOT IN (
-    'system_admin','asset_management_officer','storekeeper','branch_manager','department_head',
-    'employee','approving_authority','hr_officer','internal_auditor','it_security',
+    'system_admin','asset_management_officer','branch_manager','department_head',
+    'employee','approving_authority','hr_officer',
     'facility_management_officer','approver'
   );
 
@@ -78,19 +78,16 @@ INSERT INTO roles (id,name,description,permissions,role_type,status,version)
 VALUES
 ('system_admin','System Administrator','Configures the system, users and master data. Cannot approve requests or execute stock and asset transactions.',JSON_ARRAY('dashboard.view','users.manage','roles.view','roles.manage','audit.view'),'builtin','active',1),
 ('asset_management_officer','Asset Management Officer','Maintains the catalogue, receives goods and manages the fixed asset register, custody, maintenance and disposal.',JSON_ARRAY('dashboard.view'),'builtin','active',1),
-('storekeeper','Store Officer','Custodian of assigned stores; issues approved consumables and records receiving, returns and adjustments in own custody.',JSON_ARRAY('dashboard.view'),'builtin','active',1),
 ('branch_manager','Branch Manager','Oversees departments, staff, stock and first-level approvals within own branch.',JSON_ARRAY('dashboard.view'),'builtin','active',1),
 ('department_head','Department Head','Views departmental staff and performs first-level review of requests.',JSON_ARRAY('dashboard.view'),'builtin','active',1),
 ('employee','Department Employee','Browses the item catalogue and raises item requests for their department.',JSON_ARRAY('dashboard.view'),'builtin','active',1),
 ('approving_authority','Approving Authority','Provides final approval for fixed assets and high-value requests. Cannot approve a request they raised.',JSON_ARRAY('dashboard.view'),'builtin','active',1),
 ('hr_officer','HR Officer','Confirms employee return of assets and stock, and processes department and exit clearance cases.',JSON_ARRAY('dashboard.view'),'builtin','active',1),
-('internal_auditor','Internal Auditor','Read-only access to all records, transactions, reports and the audit trail.',JSON_ARRAY('dashboard.view'),'builtin','active',1),
-('it_security','IT Security','Monitors access, unlocks accounts and reviews the audit trail.',JSON_ARRAY('dashboard.view'),'builtin','active',1),
 ('facility_management_officer','Facility Management Officer (legacy)','Legacy role retained for existing accounts. New accounts should use Asset Management Officer or Approving Authority.',JSON_ARRAY('dashboard.view'),'builtin','active',1),
 ('approver','Approver (legacy)','Legacy first-level approver retained for existing accounts.',JSON_ARRAY('dashboard.view'),'builtin','active',1)
 ON DUPLICATE KEY UPDATE role_type=VALUES(role_type), status=VALUES(status);
 
--- Restore the canonical baseline for all 12 built-in roles.
+-- Restore the canonical baseline for all built-in roles.
 -- lib/rbac.ts remains the application-time baseline; this migration synchronises existing databases.
 UPDATE roles SET name='System Administrator', description='Configures the system, users and master data. Cannot approve requests or execute stock and asset transactions.',
 permissions=JSON_ARRAY('dashboard.view','branches.view','branches.manage','departments.view','departments.manage','locations.view','locations.manage','users.view','users.manage','users.unlock','items.view','items.manage','stock.view','roles.view','roles.manage','audit.view','requests.view','suppliers.view','suppliers.manage','purchases.view','grv.view','giv.view','serials.view','assets.view','adjustments.view','returns.view','reports.view','notifications.view','delegations.manage','scope.all_branches')
@@ -99,10 +96,6 @@ WHERE id='system_admin';
 UPDATE roles SET name='Asset Management Officer', description='Registers purchased and stored items in detail by category, receives goods, manages stores/stock, and handles fixed-asset custody, maintenance and disposal.',
 permissions=JSON_ARRAY('dashboard.view','branches.view','departments.view','locations.view','locations.manage','locations.custody','items.view','items.manage','stock.view','requests.view','requests.cancel','requests.approve','requests.fulfill','suppliers.view','suppliers.manage','purchases.view','purchases.manage','grv.view','grv.manage','giv.view','giv.manage','serials.view','serials.manage','assets.view','assets.manage','assets.assign','assets.transfer','assets.maintenance','assets.dispose','assets.verify','adjustments.view','adjustments.manage','returns.view','returns.manage','clearance.view','clearance.manage','reports.view','reports.export','notifications.view','scope.all_branches')
 WHERE id='asset_management_officer';
-
-UPDATE roles SET name='Store Officer', description='Custodian of assigned stores; issues approved consumables and records receiving, returns and adjustments in own custody.',
-permissions=JSON_ARRAY('dashboard.view','branches.view','departments.view','locations.view','locations.manage','locations.custody','items.view','items.manage','stock.view','requests.view','requests.cancel','requests.approve','requests.fulfill','suppliers.view','suppliers.manage','purchases.view','purchases.manage','grv.view','grv.manage','giv.view','giv.manage','serials.view','serials.manage','assets.view','assets.manage','assets.assign','assets.transfer','assets.maintenance','assets.dispose','assets.verify','adjustments.view','adjustments.manage','returns.view','returns.manage','clearance.view','clearance.manage','reports.view','reports.export','notifications.view','scope.all_branches')
-WHERE id='storekeeper';
 
 UPDATE roles SET name='Branch Manager', description='Oversees departments, staff, stock and first-level approvals within own branch.',
 permissions=JSON_ARRAY('dashboard.view','departments.view','departments.manage','locations.view','locations.custody','users.view','items.view','stock.view','requests.view','requests.create','requests.cancel','requests.approve','assets.view','assets.transfer.approve','clearance.view','clearance.approve','adjustments.view','returns.view','reports.view','notifications.view')
@@ -123,14 +116,6 @@ WHERE id='approving_authority';
 UPDATE roles SET name='HR Officer', description='Confirms employee return of assets and stock, and processes department and exit clearance cases.',
 permissions=JSON_ARRAY('dashboard.view','departments.view','users.view','items.view','stock.view','requests.view','assets.view','clearance.view','clearance.manage','reports.view','reports.export','notifications.view','scope.all_branches')
 WHERE id='hr_officer';
-
-UPDATE roles SET name='Internal Auditor', description='Read-only access to all records, transactions, reports and the audit trail.',
-permissions=JSON_ARRAY('dashboard.view','branches.view','departments.view','locations.view','users.view','items.view','stock.view','roles.view','audit.view','requests.view','suppliers.view','purchases.view','grv.view','giv.view','serials.view','assets.view','adjustments.view','returns.view','clearance.view','reports.view','reports.export','notifications.view','scope.all_branches')
-WHERE id='internal_auditor';
-
-UPDATE roles SET name='IT Security', description='Monitors access, unlocks accounts and reviews the audit trail.',
-permissions=JSON_ARRAY('dashboard.view','branches.view','users.view','users.unlock','roles.view','audit.view','notifications.view','scope.all_branches')
-WHERE id='it_security';
 
 UPDATE roles SET name='Facility Management Officer (legacy)', description='Legacy role retained for existing accounts. New accounts should use Asset Management Officer or Approving Authority. Cannot approve requests.',
 permissions=JSON_ARRAY('dashboard.view','branches.view','departments.view','locations.view','locations.manage','locations.custody','users.view','items.view','items.manage','stock.view','requests.view','requests.cancel','requests.fulfill','suppliers.view','suppliers.manage','purchases.view','purchases.manage','grv.view','grv.manage','giv.view','giv.manage','serials.view','serials.manage','assets.view','assets.manage','adjustments.view','returns.view','reports.view','notifications.view','scope.all_branches')

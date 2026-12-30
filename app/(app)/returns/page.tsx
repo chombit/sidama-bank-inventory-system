@@ -111,7 +111,7 @@ export default async function ReturnsPage({ searchParams }: { searchParams: Sear
         <div className="border-b px-4 py-3">
           <h2 className="font-medium">Employee return workflow</h2>
           <p className="text-sm text-muted-foreground">
-            Department Head approval, Storekeeper inspection, repair reinspection and separately approved disposal.
+            Department Head approval, Asset Management Officer inspection, repair reinspection and separately approved disposal.
           </p>
         </div>
         {lifecycleReturns.length === 0 ? (
@@ -165,7 +165,7 @@ export default async function ReturnsPage({ searchParams }: { searchParams: Sear
                               fields={[
                                 { name: 'decision', label: 'Decision', type: 'select', required: true,
                                   options: [
-                                    { value: 'approved', label: 'Approve for Storekeeper receipt' },
+                                    { value: 'approved', label: 'Approve for Asset Management Officer receipt' },
                                     { value: 'returned_for_correction', label: 'Return for correction' },
                                     { value: 'rejected', label: 'Reject' },
                                   ] },

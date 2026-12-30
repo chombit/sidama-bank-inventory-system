@@ -28,10 +28,10 @@ describe('mandatory five-stage requisition workflow', () => {
     expect(requests).toContain('Both Department Head and Approving Authority approvals must be recorded')
     expect(requests).toContain('You approved this requisition and cannot also issue it.')
     expect(requests).toContain("if (can(ctx, 'requests.fulfill'))")
-    expect(requests).toContain('Storekeepers and asset officers cannot approve requisitions.')
+    expect(requests).toContain('Asset Management Officers cannot approve requisitions.')
   })
 
-  it('makes acknowledgement an authenticated recipient action, never a storekeeper action', () => {
+  it('makes acknowledgement an authenticated recipient action, never an Asset Management Officer action', () => {
     expect(giv).not.toContain("authorizeAction('giv.manage'")
     expect(giv).toContain('giv.issuedToUser !== ctx.user.id')
     expect(giv).toContain('Only the employee named as the recipient on this voucher can acknowledge receipt.')
@@ -50,9 +50,8 @@ describe('mandatory five-stage requisition workflow', () => {
   })
 
   it('keeps issue roles out of the approval role', () => {
-    expect(ROLES.storekeeper.permissions).not.toContain('requests.approve')
     expect(ROLES.asset_management_officer.permissions).not.toContain('requests.approve')
-    expect(ROLES.storekeeper.permissions).toContain('requests.fulfill')
-    expect(migration).toContain("id IN ('storekeeper', 'asset_management_officer')")
+    expect(ROLES.asset_management_officer.permissions).toContain('requests.fulfill')
+    expect(migration).toContain("id IN ('asset_management_officer')")
   })
 })

@@ -114,12 +114,14 @@ describe('GRV receiving save-and-retrieve (real database, rolled back)', () => {
     )
     expect(location && user && existingItem && supplier && receipt).toBeTruthy()
 
-    const balanceBefore = await tx.queryOne<{ onHand: number }>(
-      `SELECT COALESCE(on_hand_quantity, 0) AS onHand FROM stock_balances
+    const balanceBefore = await tx.queryOne<{ onHand: number; reserved: number }>(
+      `SELECT COALESCE(on_hand_quantity, 0) AS onHand, COALESCE(reserved_quantity, 0) AS reserved
+       FROM stock_balances
        WHERE item_id = $1 AND location_id = $2`,
       [existingItem!.id, location!.id],
     )
-    const startingQuantity = Number(balanceBefore?.onHand ?? 0)
+    const startingOnHand = Number(balanceBefore?.onHand ?? 0)
+    const startingAvailable = startingOnHand - Number(balanceBefore?.reserved ?? 0)
 
     const unique = `${Date.now()}-${Math.floor(Math.random() * 10000)}`
     const newItemName = `Test Receiving Item ${unique}`
@@ -206,7 +208,7 @@ describe('GRV receiving save-and-retrieve (real database, rolled back)', () => {
        WHERE item_id = $1 AND location_id = $2`,
       [existingItem!.id, location!.id],
     )
-    expect(Number(balanceAfter?.onHand)).toBe(startingQuantity + 2)
+    expect(Number(balanceAfter?.onHand)).toBe(startingOnHand + 2)
     const newItemBalance = await tx.queryOne<{ onHand: number }>(
       `SELECT on_hand_quantity AS onHand FROM stock_balances
        WHERE item_id = $1 AND location_id = $2`,
@@ -221,8 +223,11 @@ describe('GRV receiving save-and-retrieve (real database, rolled back)', () => {
     )
     expect(ledger).toHaveLength(2)
     expect(ledger.every((row) => row.transactionType === 'RECEIPT')).toBe(true)
-    expect(ledger[0]).toMatchObject({ quantity: 2, balanceAfter: startingQuantity + 2 })
-    expect(ledger[1]).toMatchObject({ quantity: 3, balanceAfter: 3 })
+    expect(ledger.find((row) => row.quantity === 2)).toMatchObject({
+      quantity: 2,
+      balanceAfter: startingAvailable + 2,
+    })
+    expect(ledger.find((row) => row.quantity === 3)).toMatchObject({ quantity: 3, balanceAfter: 3 })
 
     // Serial-tracked goods become individual register rows on acceptance.
     const serials = await tx.query<{ serialNumber: string; status: string; locationId: string }>(
@@ -296,6 +301,6 @@ describe('GRV receiving save-and-retrieve (real database, rolled back)', () => {
        WHERE item_id = $1 AND location_id = $2`,
       [existingItem!.id, location!.id],
     )
-    expect(Number(stockAfterPending?.onHand)).toBe(startingQuantity + 2)
+    expect(Number(stockAfterPending?.onHand)).toBe(startingOnHand + 2)
   })
 })

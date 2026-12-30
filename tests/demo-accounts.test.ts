@@ -24,12 +24,9 @@ const EXPECTED_ROLES: Record<string, string> = {
   'asset.officer': 'Asset Management Officer',
   'approving.authority': 'Approving Authority',
   'hr.officer': 'HR Officer',
-  'store.hws': 'Store Officer',
   'manager.hws': 'Branch Manager',
   'department.head': 'Department Head',
   'employee.hws': 'Department Employee',
-  auditor: 'Internal Auditor',
-  itsecurity: 'IT Security',
   'acceptance.finance': 'Finance Officer',
 }
 

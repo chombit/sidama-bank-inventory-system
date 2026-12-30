@@ -59,7 +59,7 @@ export const REPORTS: ReportDefinition[] = [
     code: 'FR-RPT-001',
     title: 'Current stock balance by item and location',
     description: 'On-hand, reserved and available quantities for every consumable and fixed-asset catalogue item.',
-    mainUsers: 'Store Officer, Department Head, Internal Auditor',
+    mainUsers: 'Asset Management Officer, Department Head',
     filters: ['branch', 'location', 'category', 'status'],
   },
   {
@@ -67,7 +67,7 @@ export const REPORTS: ReportDefinition[] = [
     code: 'FR-RPT-002',
     title: 'Stock balance by branch',
     description: 'Stock quantities rolled up from every store and warehouse to branch level.',
-    mainUsers: 'Store Officer, Approving Authority',
+    mainUsers: 'Asset Management Officer, Approving Authority',
     filters: ['branch', 'category'],
   },
   {
@@ -75,7 +75,7 @@ export const REPORTS: ReportDefinition[] = [
     code: 'FR-RPT-003',
     title: 'Stock receipt report',
     description: 'Goods received from suppliers or other sources, with the linked GRV and receiving officer.',
-    mainUsers: 'Store Officer, Internal Auditor',
+    mainUsers: 'Asset Management Officer',
     filters: ['branch', 'location', 'category', 'from', 'to'],
   },
   {
@@ -83,7 +83,7 @@ export const REPORTS: ReportDefinition[] = [
     code: 'FR-RPT-004',
     title: 'Stock issue report',
     description: 'Issued quantities and the requests they fulfilled, including outstanding request balances.',
-    mainUsers: 'Store Officer, Department Head',
+    mainUsers: 'Asset Management Officer, Department Head',
     filters: ['branch', 'department', 'location', 'category', 'status', 'from', 'to'],
   },
   {
@@ -107,7 +107,7 @@ export const REPORTS: ReportDefinition[] = [
     code: 'FR-RPT-007',
     title: 'Asset transfer status report',
     description: 'Custody transfers by source, destination, approval and receipt status.',
-    mainUsers: 'Store Officer, Asset Management Officer',
+    mainUsers: 'Asset Management Officer',
     filters: ['branch', 'department', 'status', 'from', 'to'],
   },
   {
@@ -115,7 +115,7 @@ export const REPORTS: ReportDefinition[] = [
     code: 'FR-RPT-008',
     title: 'Low-stock and out-of-stock report',
     description: 'Items at or below reorder point, separated into low and out-of-stock lines.',
-    mainUsers: 'Store Officer',
+    mainUsers: 'Asset Management Officer',
     filters: ['branch', 'location', 'category'],
   },
   {
@@ -123,7 +123,7 @@ export const REPORTS: ReportDefinition[] = [
     code: 'FR-RPT-009',
     title: 'Stock count and verification discrepancies',
     description: 'Counted assets and stock, expected quantities and every variance from a verification round.',
-    mainUsers: 'Store Officer, Asset Management Officer, Approving Authority, Internal Auditor',
+    mainUsers: 'Asset Management Officer, Approving Authority',
     filters: ['branch', 'location', 'category', 'round', 'status'],
   },
   {
@@ -147,7 +147,7 @@ export const REPORTS: ReportDefinition[] = [
     code: 'FR-RPT-012',
     title: 'Damaged, missing, lost and disposed assets',
     description: 'Assets with damaged conditions, loss cases and completed disposals with the disposal method.',
-    mainUsers: 'Asset Management Officer, Approving Authority, Internal Auditor',
+    mainUsers: 'Asset Management Officer, Approving Authority',
     filters: ['branch', 'location', 'status', 'method', 'from', 'to'],
   },
   {
@@ -155,7 +155,7 @@ export const REPORTS: ReportDefinition[] = [
     code: 'FR-RPT-013',
     title: 'Inventory consumption report',
     description: 'Issued consumable quantities and value by department, item and period.',
-    mainUsers: 'Department Head, Store Officer',
+    mainUsers: 'Department Head, Asset Management Officer',
     filters: ['branch', 'department', 'category', 'from', 'to'],
   },
   {
@@ -163,7 +163,7 @@ export const REPORTS: ReportDefinition[] = [
     code: 'FR-RPT-014',
     title: 'Audit activity report',
     description: 'Audit trail entries by user, action, record type and period.',
-    mainUsers: 'Internal Auditor, System Administrator',
+    mainUsers: 'System Administrator',
     filters: ['user', 'status', 'from', 'to'],
   },
   {
@@ -171,7 +171,7 @@ export const REPORTS: ReportDefinition[] = [
     code: 'FR-RPT-015',
     title: 'Department and branch inventory',
     description: 'Fixed asset counts and acquisition value held by each department and branch.',
-    mainUsers: 'Department Head, Internal Auditor',
+    mainUsers: 'Department Head',
     filters: ['branch', 'department'],
   },
   {
@@ -179,7 +179,7 @@ export const REPORTS: ReportDefinition[] = [
     code: 'FR-RPT-016',
     title: 'Asset assignments, transfers and returns',
     description: 'Custody events recorded against assets, including transfers, returns and clearances.',
-    mainUsers: 'Asset Management Officer, Internal Auditor',
+    mainUsers: 'Asset Management Officer',
     filters: ['branch', 'department', 'status', 'from', 'to'],
   },
   {
@@ -187,7 +187,7 @@ export const REPORTS: ReportDefinition[] = [
     code: 'FR-RPT-017',
     title: 'Complete movement history of an asset or item',
     description: 'Select an asset code or item code to see every custody event or stock movement in order.',
-    mainUsers: 'Internal Auditor, Asset Management Officer, Store Officer',
+    mainUsers: 'Asset Management Officer',
     filters: ['asset', 'item', 'from', 'to'],
   },
   {

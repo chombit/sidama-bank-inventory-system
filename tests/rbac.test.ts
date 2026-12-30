@@ -34,11 +34,11 @@ describe('protected System Administrator permissions', () => {
 })
 
 describe('RBAC deployment safeguards', () => {
-  it('migration names all 12 built-in role ids', () => {
+  it('migration names all built-in role ids', () => {
     const migration = readFileSync('db/migration-rbac-governance.sql', 'utf8')
     for (const roleId of [
-      'system_admin','asset_management_officer','storekeeper','branch_manager','department_head',
-      'employee','approving_authority','hr_officer','internal_auditor','it_security',
+      'system_admin','asset_management_officer','branch_manager','department_head',
+      'employee','approving_authority','hr_officer',
       'facility_management_officer','approver',
     ]) {
       expect(migration).toContain(`id='${roleId}'`)

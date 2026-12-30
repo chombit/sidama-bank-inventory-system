@@ -50,7 +50,7 @@ export async function signIn(_prev: ActionState, formData: FormData): Promise<Ac
     await writeAudit({ userId: user.id, username: user.username, action: 'LOGIN_FAILED', entityType: 'auth', newValue: { reason: 'account_locked' } })
     return {
       status: 'error',
-      message: 'This account is temporarily locked after repeated failed attempts. Try again later or contact IT Security.',
+      message: 'This account is temporarily locked after repeated failed attempts. Try again later or contact a System Administrator.',
     }
   }
 

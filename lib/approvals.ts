@@ -8,7 +8,7 @@ import type { Permission } from './rbac'
  *
  * Approval routing is derived from configured permissions, never from role ids:
  * `requests.approve` is required, and `scope.all_branches` selects level 2.
- * A user who can fulfill requests (storekeeper / asset officer) must never decide
+ * A user who can fulfill requests (Asset Management Officer) must never decide
  * a requisition; that separation is enforced by the request actions.
  */
 export const MANDATORY_APPROVAL_LEVELS = 2

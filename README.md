@@ -1,11 +1,11 @@
 # Sidama Bank IAMS
 
-Internal Inventory & Asset Management System built with Next.js 16, React 19, Tailwind v4 and **MySQL 8+**.
+Internal Inventory & Asset Management System built with Next.js 16, React 19, Tailwind v4 and **MySQL 8+ / MariaDB (XAMPP)**.
 
 ## Requirements
 
 - Node.js 20+ and npm 10+
-- MySQL 8.0+ (InnoDB, case-insensitive `utf8mb4` collation)
+- MySQL 8.0+ or MariaDB 10.4+ (XAMPP works). Use InnoDB and a `utf8mb4` collation.
 
 ## Setup
 
@@ -15,33 +15,36 @@ Internal Inventory & Asset Management System built with Next.js 16, React 19, Ta
    npm install
    ```
 
-2. Create a MySQL database and user. Quick local option with Docker:
+2. Create the database (XAMPP / MariaDB):
 
-   ```bash
-   docker run --name sidama-mysql -e MYSQL_ROOT_PASSWORD=root \
-     -e MYSQL_DATABASE=sidama_iam -e MYSQL_USER=sidama -e MYSQL_PASSWORD=sidama \
-     -p 3306:3306 -d mysql:8
-   ```
+   - Start **Apache** and **MySQL** in the XAMPP Control Panel.
+   - Open phpMyAdmin (`http://localhost/phpmyadmin`) and create a database named `sidama_iam` with collation `utf8mb4_unicode_ci` (or run the commented bootstrap lines in `db/schema.sql`).
 
-3. Copy `.env.example` to `.env` and adjust the connection string:
+   > Docker alternative (MySQL 8): `docker run --name sidama-mysql -e MYSQL_ROOT_PASSWORD=root -e MYSQL_DATABASE=sidama_iam -e MYSQL_USER=sidama -e MYSQL_PASSWORD=sidama -p 3306:3306 -d mysql:8`
+
+3. Copy `.env.example` to `.env` (or `.env.local`) and adjust the connection string:
 
    ```bash
    cp .env.example .env
    ```
 
    `DATABASE_URL` must be a MySQL URI: `mysql://user:password@host:3306/database`.
+   XAMPP default is `mysql://root:@localhost:3306/sidama_iam` (root, no password). If your root user has a password, add it after the colon.
 
-4. Load the schema and demo data:
+4. Load the schema and demo data. Easiest in XAMPP: phpMyAdmin → select `sidama_iam` → **Import** → run `db/schema.sql`, then `db/seed.sql`.
+
+   Or via CLI (XAMPP MySQL is usually at `C:\xampp\mysql\bin\mysql.exe`):
 
    ```bash
-   mysql -u sidama -p sidama_iam < db/schema.sql
-   mysql -u sidama -p sidama_iam < db/seed.sql
+   C:\xampp\mysql\bin\mysql.exe -u root sidama_iam < db/schema.sql
+   C:\xampp\mysql\bin\mysql.exe -u root sidama_iam < db/seed.sql
    ```
 
    `db/schema.sql` is the complete fresh-install baseline: identity, organisation, items,
    supplier and purchase-receipt reference data used by manual GRV entry, GRV/GIV, serials,
    stock, multi-line requests, fixed-asset lifecycle, physical verification, clearance,
-   approval delegations and audit.
+   approval delegations and audit. Stock locations are seeded with exactly two stores:
+   **Addis Ababa Head Office Store** (`lc_ho_wh`) and **Hawassa District Store** (`lc_hws_st`).
 
    Upgrading a database created before this baseline? Apply the migrations in order:
 
@@ -57,11 +60,18 @@ Internal Inventory & Asset Management System built with Next.js 16, React 19, Ta
    mysql -u sidama -p sidama_iam < db/migration-requisition-workflow.sql
    mysql -u sidama -p sidama_iam < db/migration-remove-procurement-permissions.sql
    mysql -u sidama -p sidama_iam < db/migration-direct-asset-assignment-ack.sql
+   mysql -u sidama -p sidama_iam < db/migration-two-store-locations.sql
    ```
 
    `db/migration-rbac-governance.sql` adds role metadata, approval requests and append-only role
    change history. It is not executed by the application and must be applied explicitly to an
    authorized database backup before restarting an upgraded deployment.
+
+   `db/migration-two-store-locations.sql` consolidates older databases that had more than two
+   stock locations. It remaps all stock, asset and transaction references into the two stores
+   above, merges duplicate balances, and temporarily lifts the append-only guards on history
+   tables only for the remap. Take a backup before running it; fresh installs only need
+   `db/schema.sql` and `db/seed.sql`.
 
    For initial setup of the second active System Administrator, use
    `db/bootstrap-second-administrator.sql` only after replacing its username placeholder.
@@ -103,13 +113,16 @@ Internal Inventory & Asset Management System built with Next.js 16, React 19, Ta
   execute receiving, issuing, adjustments or asset transactions.
 - **Department Employee** raises requests; **Department Head** and **Branch Manager** complete first-level
   review; **Approving Authority** completes final review for fixed assets and high-value requests.
-- **Store Officer** is the custodian of consumable stores and issues approved requests from own locations.
-- **Asset Management Officer** receives goods and manages the fixed asset register, custody, maintenance and
-  disposal.
+- **Asset Management Officer** is the custodian of consumable stores, receives goods, issues approved requests
+  and manages the fixed asset register, custody, maintenance and disposal.
 - **HR Officer** confirms return of assets and stock during department and exit clearance.
-- **Internal Auditor** has read-only access to every record and report.
+- **Finance Officer** maintains the financial asset subledger (the `acceptance.finance` acceptance account).
 - **Facility Management Officer** and **Approver** are legacy roles retained for existing accounts. New
-  accounts should use the document roles above.
+  accounts should use the documented roles above.
+
+The sidebar is scoped by signed-in role: each role sees only the modules belonging to its level, and
+links are additionally gated by the role's current database permissions. System Administrator, legacy
+and custom roles keep permission-driven navigation.
 
 ## Request approvals
 
@@ -120,23 +133,23 @@ Every requisition follows the same five-stage workflow, whether it contains cons
    branch-scoped approvers cover their branch.
 3. **Approving Authority approves or rejects.** This stage is mandatory for every request and respects the
    configured delegation policy (an active delegate decides within the delegator's coverage).
-4. **Storekeeper verifies availability and issues** only after both approvals are recorded.
+4. **Asset Management Officer verifies availability and issues** only after both approvals are recorded.
 5. **Employee acknowledges actual receipt or custody.** The acknowledgement is made under the receiving
-   employee's authenticated identity; a storekeeper cannot acknowledge on their behalf.
+   employee's authenticated identity; an Asset Management Officer cannot acknowledge on their behalf.
 
-Nobody can approve their own request, and a storekeeper or asset officer cannot approve a requisition they
+Nobody can approve their own request, and an asset management officer cannot approve a requisition they
 may fulfill. Every submission, decision, rejection, issue and acknowledgement is written to the append-only
 audit trail, and decisions are stored in an append-only `request_approvals` table. The System Administrator
 cannot approve or issue requests.
 
 ## Fulfillment and stock movements
 
-Approved requests move to a store officer or asset management officer for issue:
+Approved requests move to an asset management officer for issue:
 
 1. The fulfillment tab lists approved and partially issued requests in the user’s scope.
 2. The issuer selects a request line, then a stock location in the request’s branch, and records the quantity
    issued for that line. Each line keeps its own issued quantity and remaining balance.
-3. Unlisted lines are procured outside stock until they arrive. A store officer registers the item from
+3. Unlisted lines are procured outside stock until they arrive. An Asset Management Officer registers the item from
    the request dialog, which creates a catalogue entry, receives the quantity on an accepted GRV and links
    the receipt to the original line. The item can then be issued like any other stock.
 4. The system checks available stock (`on_hand - reserved`), reduces `on_hand_quantity`, and moves the request
@@ -144,8 +157,7 @@ Approved requests move to a store officer or asset management officer for issue:
 5. Each issue creates append-only records in `request_fulfillments` (linked to its request line) and
    `stock_transactions`, plus audit entries for both the request and the stock balance. It also generates a
    Goods Issue Voucher (GIV) with the issued item, quantity and serial numbers.
-6. Store officers can only issue from locations they custody; asset management officers and legacy facility
-   management officers can issue across branches.
+6. Asset Management Officers and legacy facility management officers can issue across branches.
 7. Every delivery keeps its own signed acknowledgement. The receiving employee records the quantity actually
    received on the GIV; the reference and received quantity are shown against its fulfillment in the request
    trail, so partially fulfilled requests retain one acknowledgement per delivery. Fulfillments are
@@ -155,9 +167,9 @@ Approved requests move to a store officer or asset management officer for issue:
 ## Outstanding balances and notifications
 
 - When an approved or partially issued request still has an outstanding stock line, the Department Head,
-  Branch Manager or a store officer can cancel the balance with a recorded reason. Issued quantities are never
+  Branch Manager or an Asset Management Officer can cancel the balance with a recorded reason. Issued quantities are never
   reversed; the cancelled quantity is stored on the request line and audited.
-- Accepting a GRV notifies the requesting department and store officers when the receipt can satisfy an
+- Accepting a GRV notifies the requesting department and asset management officers when the receipt can satisfy an
   outstanding balance.
 - After every stock movement (issue, receipt, adjustment or return) the system compares the available balance
   with the item’s minimum stock level and raises a de-duplicated in-app notification for the store audience.
@@ -166,7 +178,7 @@ Approved requests move to a store officer or asset management officer for issue:
 
 ## Adjustments and write-offs
 
-- Losses, damage, expiry and count corrections are raised by a store officer with item, location, direction,
+- Losses, damage, expiry and count corrections are raised by an Asset Management Officer with item, location, direction,
   reason, quantity, explanation and optional evidence.
 - Adjustments above `ADJUSTMENT_APPROVAL_THRESHOLD` units (default 10, configurable by environment variable)
   require Approving Authority clearance. Smaller adjustments post immediately.
@@ -196,7 +208,7 @@ Stock issues, receipts, returns and adjustments share the same append-only `stoc
   condition, branch, department, location and custodian.
 - Registering or assigning an asset, and every later custody change, appends to the append-only
   `asset_events` history. The asset record itself holds only the current state.
-- A Storekeeper or Asset Management Officer can assign an available asset directly from the Asset
+- An Asset Management Officer can assign an available asset directly from the Asset
   Register. The asset stays **pending employee acknowledgement** until the named employee confirms
   receipt under their own login; the assigning officer cannot acknowledge on the employee's behalf.
 - Custody transfers move the asset to `transfer_pending` when raised. The receiving Department Head (or an

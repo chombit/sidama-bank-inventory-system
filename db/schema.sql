@@ -1,8 +1,8 @@
 -- Sidama Bank Inventory & Asset Management System
--- MySQL 8+ schema (foundation: identity, organisation, items, stock balances, audit)
+-- MySQL 8+ / MariaDB (XAMPP) schema (foundation: identity, organisation, items, stock balances, audit)
 --
 -- Optional bootstrap (uncomment if the database does not exist yet):
--- CREATE DATABASE IF NOT EXISTS sidama_iam CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+-- CREATE DATABASE IF NOT EXISTS sidama_iam CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 -- USE sidama_iam;
 
 SET NAMES utf8mb4;

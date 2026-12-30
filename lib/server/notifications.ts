@@ -62,7 +62,7 @@ export async function notifyUsers(tx: SqlRunner, userIds: (string | null | undef
   }
 }
 
-/** Store officers and the custodian responsible for a location. */
+/** Asset Management Officers and the custodian responsible for a location. */
 export async function notifyStockAudience(tx: SqlRunner, locationId: string) {
   const location = await tx.queryOne<{ custodianUserId: string | null; branchId: string }>(
     `SELECT custodian_user_id AS \`custodianUserId\`, branch_id AS \`branchId\` FROM locations WHERE id = $1`,
@@ -73,7 +73,7 @@ export async function notifyStockAudience(tx: SqlRunner, locationId: string) {
   return [...stores.map((row) => row.id), location.custodianUserId]
 }
 
-/** Requester, their department head and the store officers covering the request branch. */
+/** Requester, their department head and the Asset Management Officers covering the request branch. */
 export async function notifyRequestAudience(tx: SqlRunner, requestId: string) {
   const request = await tx.queryOne<{
     requesterId: string
@@ -100,7 +100,7 @@ export async function notifyRequestAudience(tx: SqlRunner, requestId: string) {
 }
 
 /**
- * Notify the store officer when an item reaches or falls below its minimum.
+ * Notify the asset management officer when an item reaches or falls below its minimum.
  * De-duplicated per user, item and location while the alert stays unread.
  */
 export async function notifyLowStock(
@@ -118,7 +118,7 @@ export async function notifyLowStock(
   })
 }
 
-/** Tell the requesting department and store officers that an outstanding balance can now be supplied. */
+/** Tell the requesting department and Asset Management Officers that an outstanding balance can now be supplied. */
 export async function notifyOutstandingBalance(
   tx: SqlRunner,
   requestId: string,
@@ -134,7 +134,7 @@ export async function notifyOutstandingBalance(
   })
 }
 
-/** Tell the requesting department and store officers that an unlisted item has been received. */
+/** Tell the requesting department and Asset Management Officers that an unlisted item has been received. */
 export async function notifyUnlistedReceipt(
   tx: SqlRunner,
   requestId: string,

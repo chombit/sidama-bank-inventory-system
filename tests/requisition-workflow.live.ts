@@ -127,7 +127,7 @@ it('runs the mandatory five-stage workflow for consumables and fixed assets', as
   expectActionError(issueTooEarly, 'Only approved requests can be issued', 'no issue before any approval')
 
   const storeApproval = await decide(store, consumable.id, 'approved')
-  expectActionError(storeApproval, 'Storekeepers and asset officers cannot approve', 'storekeeper cannot approve')
+  expectActionError(storeApproval, 'Asset Management Officers cannot approve', 'Asset Management Officer cannot approve')
 
   const level1 = await decide(head, consumable.id, 'approved')
   check('Department Head approval accepted', level1.status === 'success', level1.message)
@@ -165,7 +165,7 @@ it('runs the mandatory five-stage workflow for consumables and fixed assets', as
     quantity: '2',
     note: 'IAMS Requisition TEST ONLY partial issue',
   }))
-  check('storekeeper issues part of the line', partialIssue.status === 'success', partialIssue.message)
+  check('Asset Management Officer issues part of the line', partialIssue.status === 'success', partialIssue.message)
   const giv1 = await sqlOne<{ id: string; issuedToUser: string }>(
     `SELECT g.id, g.issued_to_user AS "issuedToUser" FROM goods_issue_vouchers g
      JOIN request_fulfillments f ON f.giv_id = g.id
@@ -181,7 +181,7 @@ it('runs the mandatory five-stage workflow for consumables and fixed assets', as
     reference: 'IAMS-REQ-TEST-STORE-ACK',
     receivedQuantity: '2',
   }))
-  expectActionError(storeAck, 'Only the employee named as the recipient', 'storekeeper cannot acknowledge')
+  expectActionError(storeAck, 'Only the employee named as the recipient', 'Asset Management Officer cannot acknowledge')
 
   auth.ctx = employee
   const partialAck = await recordAcknowledgementAction({ status: 'idle' }, form({
@@ -247,7 +247,7 @@ it('runs the mandatory five-stage workflow for consumables and fixed assets', as
     conditionStatus: 'good',
     branchId: 'br_ho',
     departmentId: 'dp_fin',
-    locationId: 'lc_ho_it',
+    locationId: 'lc_ho_wh',
     itemId: 'it_06',
     grvId: null,
     notes: 'IAMS Requisition TEST ONLY: registered before custody issue.',
@@ -256,7 +256,7 @@ it('runs the mandatory five-stage workflow for consumables and fixed assets', as
   })
   check('isolated fixed asset registered for this run', Boolean(registeredAsset.id), registeredAsset.assetCode)
 
-  const fixed = await submit(employee, 'it_06', 1, 'lc_ho_it')
+  const fixed = await submit(employee, 'it_06', 1, 'lc_ho_wh')
   const fixedLine = await sqlOne<{ id: string }>(
     `SELECT id FROM item_request_lines WHERE request_id = $1 ORDER BY line_number LIMIT 1`,
     [fixed.id],
@@ -269,11 +269,11 @@ it('runs the mandatory five-stage workflow for consumables and fixed assets', as
   const fixedIssue = await issueRequest({ status: 'idle' }, form({
     requestId: fixed.id,
     lineId: fixedLine.id,
-    locationId: 'lc_ho_it',
+    locationId: 'lc_ho_wh',
     quantity: '1',
     note: 'IAMS Requisition TEST ONLY fixed asset issue',
   }))
-  check('storekeeper issues fixed asset after both approvals', fixedIssue.status === 'success', fixedIssue.message)
+  check('Asset Management Officer issues fixed asset after both approvals', fixedIssue.status === 'success', fixedIssue.message)
 
   const custody = await sqlOne<{ id: string; assetCode: string; custodianUserId: string; status: string }>(
     `SELECT a.id, a.asset_code AS "assetCode", a.custodian_user_id AS "custodianUserId", a.status

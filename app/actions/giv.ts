@@ -23,9 +23,9 @@ class GivError extends Error {}
 /**
  * Employee receipt acknowledgement.
  *
- * This is deliberately not a storekeeper action: the signed acknowledgement is
+ * This is deliberately not an Asset Management Officer action: the signed acknowledgement is
  * an authenticated statement by the employee who received the items (or asset
- * custody). The storekeeper records the issue; the recipient records receipt.
+ * custody). The Asset Management Officer records the issue; the recipient records receipt.
  */
 export async function recordAcknowledgementAction(
   _prev: ActionState,

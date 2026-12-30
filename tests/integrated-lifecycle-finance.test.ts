@@ -27,7 +27,7 @@ describe('integrated lifecycle safety contracts', () => {
     expect(migration).toContain('blocked_reason')
   })
 
-  it('uses the Approving Authority for disposal and separate Storekeeper execution', () => {
+  it('uses the Approving Authority for disposal and separate Asset Management Officer execution', () => {
     const repair = readFileSync('lib/server/queries-return-repair-disposal.ts', 'utf8')
     const rbac = readFileSync('lib/rbac.ts', 'utf8')
     expect(repair).toContain('awaiting_disposal_approval')

@@ -22,7 +22,7 @@ export function AcknowledgementForm({
     <FormDialog
       trigger={trigger}
       title={`Acknowledge receipt of ${givNumber}`}
-      description="Confirm what you actually received. Your signed-in identity is recorded as the recipient; a storekeeper cannot acknowledge on your behalf."
+      description="Confirm what you actually received. Your signed-in identity is recorded as the recipient; an Asset Management Officer cannot acknowledge on your behalf."
       action={recordAcknowledgementAction}
       submitLabel="Acknowledge receipt"
     >

@@ -4,7 +4,7 @@ import { TopBar } from '@/components/shell/top-bar'
 import { InactivityGuard } from '@/components/shell/inactivity-guard'
 import { requireSession } from '@/lib/server/access'
 import { findBranch } from '@/lib/server/db'
-import { navForPermissions } from '@/lib/navigation'
+import { navForRole } from '@/lib/navigation'
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const ctx = await requireSession()
@@ -12,7 +12,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   return (
     <SidebarProvider>
-      <AppSidebar groups={navForPermissions(ctx.permissions)} roleName={ctx.roleName} />
+      <AppSidebar groups={navForRole(ctx.roleId, ctx.permissions)} roleName={ctx.roleName} />
       <SidebarInset className="min-w-0">
         <TopBar
           fullName={ctx.user.fullName}

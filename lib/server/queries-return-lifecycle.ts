@@ -451,7 +451,7 @@ export async function receiveAndInspectReturn(ctx: SessionContext, id: string, i
     if (can(ctx, 'scope.own_locations') && row.custodianUserId !== ctx.user.id) {
       throw new ReturnLifecycleError('You can only inspect returns at a location in your custody.')
     }
-    if (row.requestedBy === ctx.user.id) throw new ReturnLifecycleError('The return requester cannot perform the Storekeeper inspection.')
+    if (row.requestedBy === ctx.user.id) throw new ReturnLifecycleError('The return requester cannot perform the Asset Management Officer inspection.')
     const quantities = [input.acceptedQuantity, input.repairQuantity, input.disposalQuantity, input.awaitingQuantity]
     if (quantities.some((n) => !Number.isInteger(n) || n < 0)) throw new ReturnLifecycleError('Resolution quantities must be whole numbers.')
     if (input.receivedQuantity !== Number(row.requestedQuantity) || quantities.reduce((a, b) => a + b, 0) !== input.receivedQuantity) {

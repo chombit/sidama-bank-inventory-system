@@ -343,7 +343,7 @@ export async function decideReturnDisposal(ctx: SessionContext, id: string, inpu
     )
     if (!row) throw new ReturnResolutionError('Return not found.')
     if (Number(row.disposalQuantity) <= 0) throw new ReturnResolutionError('This return has no quantities awaiting disposal approval.')
-    if (row.requestedBy === ctx.user.id) throw new ReturnResolutionError('The disposal approver must be independent from the Storekeeper recommendation.')
+    if (row.requestedBy === ctx.user.id) throw new ReturnResolutionError('The disposal approver must be independent from the Asset Management Officer recommendation.')
     const timestamp = now()
     let requestedBy: string | null = null
     if (row.returnType === 'fixed_asset') {

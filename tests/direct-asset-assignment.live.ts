@@ -118,7 +118,7 @@ it('assigns directly with employee acknowledgement and separation of duties', as
 
   auth.ctx = store
   const assigned = await assignAssetAction({ status: 'idle' }, form(payload))
-  check('storekeeper assigns available asset', assigned.status === 'success', assigned.message)
+  check('Asset Management Officer assigns available asset', assigned.status === 'success', assigned.message)
 
   const pendingRow = await sqlOne<{
     status: string
@@ -157,7 +157,7 @@ it('assigns directly with employee acknowledgement and separation of duties', as
 
   auth.ctx = store
   const storeAck = await acknowledgeAssetAssignmentAction({ status: 'idle' }, form(ackPayload))
-  expectActionError(storeAck, 'Only the employee named', 'storekeeper cannot acknowledge')
+  expectActionError(storeAck, 'Only the employee named', 'Asset Management Officer cannot acknowledge')
 
   auth.ctx = employee
   const acknowledged = await acknowledgeAssetAssignmentAction({ status: 'idle' }, form(ackPayload))
@@ -213,7 +213,7 @@ it('assigns directly with employee acknowledgement and separation of duties', as
   const duplicateAck = await acknowledgeAssetAssignmentAction({ status: 'idle' }, form(ackPayload))
   expectActionError(duplicateAck, 'already been acknowledged', 'duplicate acknowledgement rejected')
 
-  // Scope guard: the real Storekeeper role is bank-wide today, so this uses a
+  // Scope guard: the real Asset Management Officer role is bank-wide today, so this uses a
   // least-privilege clone of the same user to prove the server-side branch check.
   const scopedStore: SessionContext = {
     ...store,
@@ -221,14 +221,14 @@ it('assigns directly with employee acknowledgement and separation of duties', as
       (permission) => permission !== 'scope.all_branches' && permission !== 'scope.own_locations',
     ),
   }
-  const remoteAsset = await makeAsset(assetOfficer, 'br_ho', 'dp_fin', 'lc_ho_st', 'it_06', `IAMS-DIRECT-REMOTE-${unique}`)
+  const remoteAsset = await makeAsset(assetOfficer, 'br_ho', 'dp_fin', 'lc_ho_wh', 'it_06', `IAMS-DIRECT-REMOTE-${unique}`)
   auth.ctx = scopedStore
   const outOfScope = await assignAssetAction({ status: 'idle' }, form({
     ...payload,
     assetId: remoteAsset.id,
     toUserId: otherEmployee.user.id,
     departmentId: 'dp_fin',
-    locationId: 'lc_ho_st',
+    locationId: 'lc_ho_wh',
   }))
   expectActionError(outOfScope, 'another branch', 'branch scope blocks out-of-scope assignment')
 

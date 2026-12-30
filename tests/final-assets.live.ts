@@ -65,7 +65,7 @@ it('runs the remaining asset acceptance scenarios', async () => {
     name: `IAMS Acceptance TEST ONLY Disposable ${unique}`, description: 'IAMS acceptance disposal test',
     category: 'IAMS Acceptance Equipment - TEST ONLY', makeModel: 'TestBrand', serialNumber: `ACC-DSP-${unique}`,
     acquisitionDate: '2026-06-01', acquisitionCost: 8000, conditionStatus: 'good',
-    branchId: 'br_ho', departmentId: 'dp_fin', locationId: 'lc_ho_st', itemId: 'it_06', grvId: null,
+    branchId: 'br_ho', departmentId: 'dp_fin', locationId: 'lc_ho_wh', itemId: 'it_06', grvId: null,
     notes: 'IAMS acceptance test only', custodianUserId: fin.user.id, custodianName: fin.user.fullName,
     acknowledgementReference: 'ACC-DSP-ACK',
   })
@@ -84,7 +84,7 @@ it('runs the remaining asset acceptance scenarios', async () => {
   // ---- Transfer regression ----
   const transfer = await createAssetTransfer(assetOff, {
     assetId: asset.id, toUserId: fin.user.id, toName: fin.user.fullName, toEmployeeNumber: 'ACC-EMP-001',
-    toDepartmentId: 'dp_fin', toLocationId: 'lc_ho_st', reason: 'IAMS acceptance transfer',
+    toDepartmentId: 'dp_fin', toLocationId: 'lc_ho_wh', reason: 'IAMS acceptance transfer',
     conditionBefore: 'good', notes: 'IAMS acceptance test only',
   })
   check('transfer initiated', Boolean(transfer.id), transfer.id)
@@ -98,7 +98,7 @@ it('runs the remaining asset acceptance scenarios', async () => {
     name: `IAMS Acceptance TEST ONLY Register Disposal ${unique}`, description: 'IAMS acceptance register disposal',
     category: 'IAMS Acceptance Equipment - TEST ONLY', makeModel: 'TestBrand', serialNumber: `ACC-RDSP-${unique}`,
     acquisitionDate: '2026-06-01', acquisitionCost: 3000, conditionStatus: 'fair',
-    branchId: 'br_ho', departmentId: 'dp_fin', locationId: 'lc_ho_st', itemId: null, grvId: null,
+    branchId: 'br_ho', departmentId: 'dp_fin', locationId: 'lc_ho_wh', itemId: null, grvId: null,
     notes: 'IAMS acceptance test only', custodianUserId: null, custodianName: null,
   })
   const regDisp = await requestAssetDisposal(assetOff, { assetId: registerAsset.id, reason: 'IAMS acceptance register disposal', conditionNotes: 'Fair', inspectionResults: 'Test only', proposedMethod: 'scrap' })

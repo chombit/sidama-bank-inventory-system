@@ -36,7 +36,7 @@ export default async function MyAssetsPage() {
         {assets.length === 0 ? (
           <EmptyState
             title="No assets assigned to you"
-            description="Assets assigned to you by a storekeeper or asset officer will appear here."
+            description="Assets assigned to you by an Asset Management Officer will appear here."
           />
         ) : (
           <Table>

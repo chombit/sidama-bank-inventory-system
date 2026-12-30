@@ -18,8 +18,8 @@ const branch = (id: string, name: string, code: string, status: Branch['status']
 })
 
 export const seedBranches: Branch[] = [
-  branch('br_ho', 'Head Office', 'HO-000'),
-  branch('br_hws', 'Hawassa Main Branch', 'HWS-001'),
+  branch('br_ho', 'Addis Ababa Head Office', 'HO-000'),
+  branch('br_hws', 'Hawassa District', 'HWS-001'),
   branch('br_yrg', 'Yirgalem Branch', 'YRG-002'),
   branch('br_alw', 'Aleta Wondo Branch', 'ALW-003'),
   branch('br_dla', 'Dilla Branch', 'DLA-004'),
@@ -79,8 +79,8 @@ export const seedUsers: User[] = [
   user('u_asset', 'Rahel Tesfaye', 'asset.officer', 'asset_management_officer', 'br_ho', 'dp_fm'),
   user('u_auth', 'Abebe Bikila', 'approving.authority', 'approving_authority', 'br_ho', 'dp_fin'),
   user('u_hr', 'Meseret Kassa', 'hr.officer', 'hr_officer', 'br_ho', 'dp_hr'),
-  user('u_store_ho', 'Dawit Alemu', 'store.ho', 'storekeeper', 'br_ho', 'dp_fm'),
-  user('u_store_hws', 'Selamawit Desta', 'store.hws', 'storekeeper', 'br_hws', 'dp_hws_ops'),
+  user('u_store_ho', 'Dawit Alemu', 'store.ho', 'asset_management_officer', 'br_ho', 'dp_fm'),
+  user('u_store_hws', 'Selamawit Desta', 'store.hws', 'asset_management_officer', 'br_hws', 'dp_hws_ops'),
   user('u_bm_hws', 'Getachew Tilahun', 'manager.hws', 'branch_manager', 'br_hws', 'dp_hws_ops'),
   user('u_dh_hws', 'Mekdes Tadesse', 'department.head', 'department_head', 'br_hws', 'dp_hws_cs'),
   user('u_bm_yrg', 'Almaz Tesfaye', 'manager.yrg', 'branch_manager', 'br_yrg', 'dp_yrg_ops'),
@@ -88,8 +88,6 @@ export const seedUsers: User[] = [
   user('u_emp', 'Hanna Wolde', 'employee.hws', 'employee', 'br_hws', 'dp_hws_cs'),
   user('u_emp_ho', 'Lydia Markos', 'employee.ho', 'employee', 'br_ho', 'dp_fin'),
   user('u_appr', 'Bereket Lemma', 'approver', 'approver', 'br_ho', 'dp_fin'),
-  user('u_aud', 'Tigist Abera', 'auditor', 'internal_auditor', 'br_ho', 'dp_audit'),
-  user('u_sec', 'Samuel Mekonnen', 'itsecurity', 'it_security', 'br_ho', 'dp_it'),
   user('u_emp_yrg', 'Kebede Sorsa', 'employee.yrg', 'employee', 'br_yrg', 'dp_yrg_ops', 'inactive'),
 ]
 
@@ -102,13 +100,8 @@ const loc = (
 ): Location => ({ id, name, type, branchId, custodianUserId, status: 'active', createdAt: T, updatedAt: T })
 
 export const seedLocations: Location[] = [
-  loc('lc_ho_wh', 'Head Office Central Warehouse', 'warehouse', 'br_ho', 'u_store_ho'),
-  loc('lc_ho_st', 'Head Office Stationery Store', 'store', 'br_ho', 'u_store_ho'),
-  loc('lc_ho_it', 'IT Equipment Storage Room', 'storage_location', 'br_ho', 'u_store_ho'),
-  loc('lc_hws_st', 'Hawassa Branch Store', 'store', 'br_hws', 'u_store_hws'),
-  loc('lc_hws_ar', 'Hawassa Archive Storage', 'storage_location', 'br_hws', 'u_store_hws'),
-  loc('lc_yrg_st', 'Yirgalem Branch Store', 'store', 'br_yrg', null),
-  loc('lc_alw_st', 'Aleta Wondo Branch Store', 'store', 'br_alw', null),
+  loc('lc_ho_wh', 'Addis Ababa Head Office Store', 'warehouse', 'br_ho', 'u_store_ho'),
+  loc('lc_hws_st', 'Hawassa District Store', 'store', 'br_hws', 'u_store_hws'),
 ]
 
 const item = (
@@ -169,22 +162,20 @@ const stock = (id: string, itemId: string, locationId: string, onHand: number, r
 
 export const seedStock: StockBalance[] = [
   stock('sb_01', 'it_01', 'lc_ho_wh', 320, 40),
-  stock('sb_02', 'it_01', 'lc_hws_st', 85, 10),
-  stock('sb_03', 'it_01', 'lc_yrg_st', 22),
-  stock('sb_04', 'it_02', 'lc_ho_st', 64, 4),
+  stock('sb_02', 'it_01', 'lc_hws_st', 107, 10),
+  stock('sb_04', 'it_02', 'lc_ho_wh', 64, 4),
   stock('sb_05', 'it_02', 'lc_hws_st', 18, 2),
-  stock('sb_06', 'it_03', 'lc_ho_st', 9, 3),
+  stock('sb_06', 'it_03', 'lc_ho_wh', 9, 3),
   stock('sb_07', 'it_04', 'lc_ho_wh', 4, 1),
-  stock('sb_08', 'it_05', 'lc_ho_it', 12, 2),
-  stock('sb_09', 'it_06', 'lc_ho_it', 3),
+  stock('sb_08', 'it_05', 'lc_ho_wh', 12, 2),
+  stock('sb_09', 'it_06', 'lc_ho_wh', 3),
   stock('sb_10', 'it_07', 'lc_ho_wh', 26),
-  stock('sb_11', 'it_08', 'lc_hws_ar', 2),
+  stock('sb_11', 'it_08', 'lc_hws_st', 2),
   stock('sb_12', 'it_09', 'lc_hws_st', 140, 20),
   stock('sb_13', 'it_10', 'lc_ho_wh', 640, 120),
   stock('sb_14', 'it_10', 'lc_hws_st', 150, 30),
-  stock('sb_15', 'it_11', 'lc_ho_it', 5),
+  stock('sb_15', 'it_11', 'lc_ho_wh', 5),
   stock('sb_16', 'it_12', 'lc_ho_wh', 8),
-  stock('sb_17', 'it_13', 'lc_hws_st', 35, 5),
-  stock('sb_18', 'it_13', 'lc_alw_st', 12),
+  stock('sb_17', 'it_13', 'lc_hws_st', 47, 5),
   stock('sb_19', 'it_03', 'lc_hws_st', 4),
 ]

@@ -17,15 +17,12 @@ export type RequestUrgency = 'normal' | 'urgent'
 export type BuiltinRoleId =
   | 'system_admin'
   | 'asset_management_officer'
-  | 'storekeeper'
   | 'branch_manager'
   | 'department_head'
   | 'employee'
   | 'approving_authority'
   | 'hr_officer'
   | 'finance_officer'
-  | 'internal_auditor'
-  | 'it_security'
   // Legacy roles retained so existing accounts keep working until they are migrated.
   | 'facility_management_officer'
   | 'approver'
@@ -757,8 +754,8 @@ export const RETURN_STATUS_LABELS: Record<ReturnStatus, string> = {
   pending_department_approval: 'Awaiting Department Head',
   returned_for_correction: 'Returned for correction',
   rejected: 'Rejected',
-  approved: 'Approved — awaiting Storekeeper receipt',
-  received: 'Received by Storekeeper',
+  approved: 'Approved — awaiting Asset Management Officer receipt',
+  received: 'Received by Asset Management Officer',
   under_inspection: 'Under inspection',
   partially_resolved: 'Partially resolved',
   restocked: 'Returned to stock',

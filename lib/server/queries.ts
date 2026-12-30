@@ -42,7 +42,7 @@ function branchScope(ctx: SessionContext, column: string, params: unknown[]) {
   return `${column} = $${params.length}`
 }
 
-/** Storekeepers only see locations in their custody; everyone else is branch-scoped. */
+/** Asset Management Officers only see locations in their custody; everyone else is branch-scoped. */
 function locationScope(ctx: SessionContext, alias: string, params: unknown[]) {
   if (can(ctx, 'scope.own_locations')) {
     params.push(ctx.user.id)
@@ -329,7 +329,7 @@ async function attachRequestLines(rows: RequestHeader[]): Promise<ItemRequest[]>
   })
 }
 
-/** Storekeepers only see requests connected to a location they custody. */
+/** Asset Management Officers only see requests connected to a location they custody. */
 function custodyScope(ctx: SessionContext, params: unknown[]) {
   params.push(ctx.user.id)
   return `EXISTS (
